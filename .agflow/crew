@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# agflow: this project's entry point (.agflow/crew ticket …, wt …, check …, version).
+#
+# The kit itself is installed once per machine: install-kit.sh, in the agflow repository, puts it
+# in ${XDG_DATA_HOME:-~/.local/share}/agflow/kit/. This file only finds it, checks its version and
+# runs it for this project. Managed by agflow: don't edit it.
+set -euo pipefail
+AGFLOW_KIT_MIN=2.1.0
+
+kit="${AGFLOW_KIT:-${XDG_DATA_HOME:-$HOME/.local/share}/agflow/kit/current}"
+if [[ ! -f "$kit/crew" ]]; then
+    echo "agflow: the kit is not installed on this machine ($kit). Run install-kit.sh from the agflow repository." >&2
+    exit 1
+fi
+have="$(cat "$kit/VERSION" 2>/dev/null || echo 0)"
+if [[ "$(printf '%s\n' "$AGFLOW_KIT_MIN" "$have" | sort -V | head -n 1)" != "$AGFLOW_KIT_MIN" ]]; then
+    echo "agflow: this project needs kit $AGFLOW_KIT_MIN or later, and this machine has $have. Run install-kit.sh from an up-to-date agflow repository." >&2
+    exit 1
+fi
+
+# The main folder, also when this copy is a worktree's.
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+AF_ROOT="$(dirname "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)")"
+export AF_ROOT
+exec bash "$kit/crew" "$@"

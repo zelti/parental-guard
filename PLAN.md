@@ -1,0 +1,143 @@
+# Parental Guard — Plan del proyecto
+
+Control parental basado en **AdGuard Home**: limitar por tiempo y horario el uso de servicios
+(YouTube, TikTok, etc.) por equipo/persona, con interfaz web protegida por usuario y clave.
+
+> El proyecto se construye con **agflow**: sesiones de agentes trabajan tickets en worktrees propios
+> (adaptador `go`, tablero local). Las reglas de trabajo están en `AGENTS.md`.
+
+---
+
+## 1. Contexto e infraestructura
+
+| Elemento | Valor |
+|---|---|
+| AdGuard Home | Raspberry Pi 4 en `192.168.0.50` |
+| Pi | Cortex-A72, `aarch64` (64 bits), ~4 GB RAM (3.7 GiB), Ubuntu |
+| Producción | Imagen Docker `linux/arm64` corriendo en la Pi |
+| Desarrollo | PC con CachyOS, Go 1.27, Docker + buildx, Neovim/LazyVim |
+| Zona horaria | `America/Santiago` (reinicio diario de contadores) |
+| Carpeta | `~/Proyectos/go-projects/parental-guard` |
+
+LazyVim ya tiene los extras `lang.go` y `dap.core`. Las herramientas (`gopls`, `delve`, `gofumpt`,
+`goimports`) las instala Mason (verificar con `:Mason`).
+
+---
+
+## 2. Decisiones tomadas
+
+- **Lenguaje: Go.** Binario único, imagen ~20 MB, poco consumo, compilación cruzada simple a arm64.
+- **Stack previsto:** `net/http` (ServeMux de Go 1.22+), `html/template` (+ htmx opcional),
+  SQLite sin CGO (`modernc.org/sqlite`), `bcrypt` para claves.
+- **Fuente de datos: la API REST de AdGuard Home**, no el archivo de log:
+  - `GET /control/querylog?older_than=…&limit=…` → consultas DNS (cliente, dominio, hora, motivo).
+  - `GET /control/blocked_services/all` → catálogo de servicios con sus dominios/reglas.
+  - `GET /control/filtering/status` → reglas personalizadas actuales (`user_rules`).
+  - `POST /control/filtering/set_rules` → escribir reglas personalizadas.
+- **Bloqueo:** reglas `||youtube.com^$client=IP1|IP2` dentro de un bloque delimitado
+  `! parental-guard:begin` … `! parental-guard:end` para no tocar las reglas del usuario
+  (`set_rules` reemplaza la lista completa → leer, modificar solo nuestro bloque, escribir).
+- **Servicios:** desde el catálogo de AdGuard; dominios propios quizás más adelante.
+- **Tiempo compartido dentro de una regla:** todos los servicios de la regla consumen la misma bolsa.
+  Ej.: regla "Saul" con YouTube + TikTok y 2 h → 1 h 30 min de YouTube + 30 min de TikTok = límite
+  cumplido, y se bloquean **todos** los servicios de la regla. Un minuto con actividad en varios
+  servicios cuenta **una sola vez**. Para límites separados por servicio se crean reglas distintas
+  (ej. "Saul-YouTube", "Saul-TikTok").
+
+## 3. Conteo de tiempo (propuesta)
+
+Idea original: cada minuto revisar si hubo peticiones al servicio en el último minuto y sumar 1.
+
+Problemas detectados:
+1. **Caché DNS** del dispositivo → minutos de uso real sin consultas (cuenta de menos).
+2. **Ruido de fondo** (apps/Android consultan dominios de YouTube sin uso real) → cuenta de más.
+
+Propuesta (configurable por regla):
+- Leer el querylog de forma incremental (cursor = última entrada procesada).
+- Un minuto es **activo** si tuvo ≥ *X* consultas al servicio (por defecto 2).
+- Tiempo usado = minutos activos + **huecos de ≤ *N* minutos** entre minutos activos (por defecto 3).
+- Las consultas ya bloqueadas por AdGuard (`reason` que empieza con `Filtered`) no cuentan.
+- Opcional: bajar `cache_ttl_max` en AdGuard para que los clientes consulten más seguido.
+
+## 4. Modelo: la "Regla"
+
+Una regla agrupa todo bajo un **nombre único** (ej. "Saul"). Se crea con un **asistente (wizard)**:
+
+| Paso | Contenido | Estado |
+|---|---|---|
+| 1 | Nombre único (identificador de la regla) | ✅ definido |
+| 2 | Uno o varios servicios que integran la regla | ✅ definido |
+| 3 | Cómo se definen los equipos (IPs): todas / solo estas / todas excepto estas, personas, rangos… | ⏳ por discutir |
+| 4 | Límites de tiempo y horarios | ⏳ por discutir |
+
+- Las reglas se listan en una **tabla** con interruptor **activar/desactivar**.
+  Desactivar quita sus bloqueos de AdGuard de inmediato.
+- Implementación propuesta del wizard: la regla se guarda como **borrador** (desactivada) desde el
+  paso 1 y cada paso la completa. Editar reutiliza los mismos pasos.
+
+## 5. Temas pendientes de decidir
+
+- [x] Varios servicios en una regla → tiempo **compartido** (ver sección 2).
+- [x] **Para desarrollar basta con 1 equipo de pruebas.** La identificación definitiva de equipos
+      (MAC, DHCP, TVs, tablet) se resuelve cuando el sistema esté avanzado.
+      Equipo de pruebas: **PC de desarrollo, `192.168.0.115` (wlan0)**, que ya usa `192.168.0.50` como DNS por defecto.
+      Ojo: el DNS seguro (DoH) del navegador debe estar desactivado o las consultas no pasan por AdGuard.
+- [x] Paso 3, identificación (a futuro): **por MAC** (los equipos no tienen IP fija ni reserva). La app traduce MAC → IP actual.
+- [ ] Origen de MAC → IP: propuesta = mover el DHCP del router Movistar a AdGuard y leer los leases con
+      `GET /control/dhcp/status` (alternativa: tabla ARP de la Pi con `network_mode: host`).
+- [ ] Equipos de la casa: 2 TVs **compartidas** (sala y dormitorio), tablet (con SIM, MAC posiblemente
+      aleatoria), Nintendo Switch, PC. Definir cómo tratar las TVs compartidas.
+- [ ] Paso 4: límites diarios, horarios permitidos, diferencias entre semana/fin de semana.
+- [x] **Botones del día** (aprobado): en el detalle de cada regla, por cada bolsa de tiempo:
+      **+15 min**, **+30 min**, **+60 min**, **Bloquear ya** (el permitido de hoy queda en 0) y
+      **Quitar ajustes** (vuelve al límite normal). Son ajustes que valen solo para el día;
+      a medianoche se reinician con el contador.
+- [x] **Modo de conteo por regla** (aprobado), se elige en el paso 3 del asistente:
+      - **Compartido** (por defecto): una sola bolsa de tiempo para todos los equipos de la regla.
+      - **Por equipo**: cada equipo tiene su propia bolsa con el mismo límite; al agotarla se bloquea
+        solo ese equipo. Útil para las TVs u otros equipos compartidos.
+- [ ] Usuarios del panel: ¿solo admin o varios? ¿los niños pueden ver su tiempo restante?
+- [ ] Avisos (Telegram, correo…) al llegar al límite.
+- [ ] Evasión: DNS cifrado (DoH / DNS privado de Android), forzar puerto 53 en el router.
+- [ ] Historial / estadísticas por día y semana.
+- [ ] Acceso al panel: solo LAN o también desde fuera (VPN/Tailscale/HTTPS).
+- [ ] AdGuard en la Pi: ¿Docker o nativo? puerto, usuario/clave de la API.
+
+## 6. Fases de desarrollo
+
+Cada fase deja algo funcionando y se traduce en uno o más tickets de agflow.
+
+| Fase | Qué se construye | Piezas de Go |
+|---|---|---|
+| 0 | Esqueleto: `go mod init`, `cmd/parental-guard`, config por entorno (`PORT`), CI | módulos, paquetes, `go test` |
+| 1 | CLI que lee el querylog del AdGuard real | structs, JSON, `net/http`, manejo de errores |
+| 2 | Base de datos de reglas | `database/sql`, SQLite, interfaces |
+| 3 | Servidor web con login | `ServeMux`, `html/template`, cookies, middleware |
+| 4 | Wizard y tabla de reglas | formularios, validación, flujo de varios pasos |
+| 5 | Worker de conteo de tiempo | goroutines, `time.Ticker`, `context` |
+| 6 | Bloqueo en AdGuard | idempotencia, tests table-driven |
+| 7 | Docker y despliegue en la Pi | compilación cruzada arm64, builds multi-stage |
+
+Orden sugerido: fase 0 → fase 1 (valida temprano que la API de AdGuard responde como esperamos).
+
+## 7. Estructura de carpetas prevista
+
+```
+parental-guard/
+├── cmd/parental-guard/   # main.go
+├── internal/
+│   ├── adguard/          # cliente de la API de AdGuard
+│   ├── store/            # SQLite
+│   ├── tracker/          # worker de conteo y bloqueo
+│   ├── config/           # variables de entorno
+│   └── web/              # handlers, templates, estáticos
+├── Dockerfile
+├── docker-compose.yml
+└── PLAN.md
+```
+
+## 8. Advertencias conocidas
+
+- El bloqueo por DNS no corta conexiones ya abiertas: puede tardar 1–5 min en notarse.
+- El DNS cifrado del navegador o de Android se salta AdGuard.
+- Las IPs cambian si el dispositivo usa MAC aleatoria o no tiene reserva DHCP.

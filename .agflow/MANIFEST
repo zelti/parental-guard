@@ -1,0 +1,4 @@
+.agflow/crew
+.agflow/hooks/on-stop.sh
+.agflow/hooks/command-guard.sh
+.agflow/MANIFEST

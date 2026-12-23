@@ -1,0 +1,12 @@
+# agflow
+.worktrees/
+.agflow/cache/
+.agflow/board/
+
+# proyecto
+.env
+*.db
+*.db-shm
+*.db-wal
+/parental-guard
+/dist/

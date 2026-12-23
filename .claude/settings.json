@@ -1,0 +1,35 @@
+{
+    "$schema": "https://json.schemastore.org/claude-code-settings.json",
+    "permissions": {
+        "deny": [
+            "Read(./.env)",
+            "Read(./.worktrees/*/.env)",
+            "Bash(cat .env*)",
+            "Bash(git reset --hard*)",
+            "Bash(git * reset --hard*)",
+            "Bash(git clean *)",
+            "Bash(git * clean *)",
+            "Bash(git stash drop*)",
+            "Bash(git stash clear*)",
+            "Bash(git push --force*)",
+            "Bash(git push -f *)",
+            "Bash(git push * --force*)",
+            "Bash(git push origin main*)",
+            "Bash(git push origin develop*)",
+            "Bash(git push * HEAD:main*)",
+            "Bash(git push * HEAD:develop*)"
+        ],
+        "ask": [
+            "Bash(git checkout -- *)",
+            "Bash(git restore *)",
+            "Edit(./.agflow/**)",
+            "Edit(./.agflow.json)",
+            "Edit(./.claude/settings.json)",
+            "Edit(./.agents/hooks.json)",
+            "Edit(./.worktrees/*/.agflow/**)",
+            "Edit(./.worktrees/*/.agflow.json)",
+            "Edit(./.worktrees/*/.claude/settings.json)",
+            "Edit(./.worktrees/*/.agents/hooks.json)"
+        ]
+    }
+}
