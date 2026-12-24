@@ -12,7 +12,7 @@ Control parental basado en **AdGuard Home**: limitar por tiempo y horario el uso
 
 | Elemento | Valor |
 |---|---|
-| AdGuard Home | Raspberry Pi 4 en `192.168.0.50` |
+| AdGuard Home | Raspberry Pi 4 en la red local (dirección configurada por entorno) |
 | Pi | Cortex-A72, `aarch64` (64 bits), ~4 GB RAM (3.7 GiB), Ubuntu |
 | Producción | Imagen Docker `linux/arm64` corriendo en la Pi |
 | Desarrollo | PC con CachyOS, Go 1.27, Docker + buildx, Neovim/LazyVim |
@@ -80,7 +80,7 @@ Una regla agrupa todo bajo un **nombre único** (ej. "Saul"). Se crea con un **a
 - [x] Varios servicios en una regla → tiempo **compartido** (ver sección 2).
 - [x] **Para desarrollar basta con 1 equipo de pruebas.** La identificación definitiva de equipos
       (MAC, DHCP, TVs, tablet) se resuelve cuando el sistema esté avanzado.
-      Equipo de pruebas: **PC de desarrollo, `192.168.0.115` (wlan0)**, que ya usa `192.168.0.50` como DNS por defecto.
+      Equipo de pruebas: **PC de desarrollo** (wlan0), que ya usa el servidor AdGuard Home como DNS por defecto.
       Ojo: el DNS seguro (DoH) del navegador debe estar desactivado o las consultas no pasan por AdGuard.
 - [x] Paso 3, identificación (a futuro): **por MAC** (los equipos no tienen IP fija ni reserva). La app traduce MAC → IP actual.
 - [ ] Origen de MAC → IP: propuesta = mover el DHCP del router Movistar a AdGuard y leer los leases con
