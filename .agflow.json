@@ -1,7 +1,7 @@
 {
   "repo": "zelti/parental-guard",
   "board": "local",
-  "adapter": "go",
+  "adapter": "go-phpdevforge",
   "siteName": "parental-guard",
   "integrationBranch": "develop",
   "releaseBranch": "main"
