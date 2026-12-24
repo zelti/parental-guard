@@ -160,3 +160,15 @@ a { color: var(--primary); }
   .rules td::before { content: none; }
   .rules tr:last-child td { border-bottom: 0; }
 }
+
+/* Asistente de reglas */
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: 1rem; }
+.head h1 { margin: 0; overflow-wrap: anywhere; }
+.steps { display: flex; flex-wrap: wrap; gap: .5rem; padding: 0; margin: 0 0 1rem; list-style: none; }
+.steps a { display: inline-block; padding: .3rem .7rem; border: 1px solid var(--border); border-radius: 999px; text-decoration: none; background: var(--surface); }
+.steps [aria-current="step"] { color: #fff; background: var(--primary); border-color: var(--primary); }
+.form textarea { width: 100%; padding: .65rem .75rem; font: inherit; color: inherit; border: 1px solid var(--border); border-radius: 8px; }
+.form .check { display: flex; align-items: center; gap: .5rem; margin: 0; font-weight: 400; }
+.form .check input { width: auto; }
+.form fieldset { display: grid; gap: .25rem; padding: .5rem .75rem; margin: 0; border: 1px solid var(--border); border-radius: 8px; }
+.form .hint { font-weight: 400; color: var(--muted); font-size: .9rem; }

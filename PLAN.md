@@ -79,8 +79,8 @@ Una regla agrupa todo bajo un **nombre único** (ej. "Saul"). Se crea con un **a
 |---|---|---|
 | 1 | Nombre único (identificador de la regla) | ✅ definido |
 | 2 | Uno o varios servicios que integran la regla | ✅ definido |
-| 3 | Cómo se definen los equipos (IPs): todas / solo estas / todas excepto estas, personas, rangos… | ⏳ por discutir |
-| 4 | Límites de tiempo y horarios | ⏳ por discutir |
+| 3 | Equipos: lista de IPs con etiqueta opcional y modo de conteo (compartido / por equipo). Por MAC, rangos y exclusiones: a futuro | ✅ definido (#6) |
+| 4 | Límite diario, parámetros de detección y franjas horarias por día de la semana (`HH:MM-HH:MM`, varias por día). Sin franjas = sin restricción horaria; su aplicación efectiva queda para el worker de bloqueo | ✅ definido (#6) |
 
 - Las reglas se listan en una **tabla** con interruptor **activar/desactivar**.
   Desactivar quita sus bloqueos de AdGuard de inmediato.
@@ -99,7 +99,7 @@ Una regla agrupa todo bajo un **nombre único** (ej. "Saul"). Se crea con un **a
       `GET /control/dhcp/status` (alternativa: tabla ARP de la Pi con `network_mode: host`).
 - [ ] Equipos de la casa: 2 TVs **compartidas** (sala y dormitorio), tablet (con SIM, MAC posiblemente
       aleatoria), Nintendo Switch, PC. Definir cómo tratar las TVs compartidas.
-- [ ] Paso 4: límites diarios, horarios permitidos, diferencias entre semana/fin de semana.
+- [x] Paso 4: límites diarios y horarios por día de la semana (#6).
 - [x] **Botones del día** (aprobado): en el detalle de cada regla, por cada bolsa de tiempo:
       **+15 min**, **+30 min**, **+60 min**, **Bloquear ya** (el permitido de hoy queda en 0) y
       **Quitar ajustes** (vuelve al límite normal). Son ajustes que valen solo para el día;

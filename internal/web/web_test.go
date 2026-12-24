@@ -49,7 +49,7 @@ func newTestHandler(t *testing.T) (http.Handler, *fakeClock) {
 }
 
 // newTestEnv crea el servidor con una base SQLite temporal y devuelve también el store.
-func newTestEnv(t *testing.T) (http.Handler, *store.Store, *fakeClock) {
+func newTestEnv(t *testing.T, opts ...Option) (http.Handler, *store.Store, *fakeClock) {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
@@ -59,7 +59,7 @@ func newTestEnv(t *testing.T) (http.Handler, *store.Store, *fakeClock) {
 	clock := &fakeClock{t: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
 	cfg := config.Config{AdminUser: testUser, AdminPassword: testPassword}
 	srv, err := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), st,
-		WithBcryptCost(bcrypt.MinCost), WithClock(clock.Now))
+		append([]Option{WithBcryptCost(bcrypt.MinCost), WithClock(clock.Now)}, opts...)...)
 	if err != nil {
 		t.Fatalf("New() devolvió error: %v", err)
 	}

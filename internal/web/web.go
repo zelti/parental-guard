@@ -49,6 +49,7 @@ type Server struct {
 	pages        map[string]*template.Template
 	store        *store.Store
 	loc          *time.Location
+	catalog      ServiceCatalog
 }
 
 // Option ajusta un Server al construirlo (pensado sobre todo para tests).
@@ -95,7 +96,7 @@ func New(cfg config.Config, logger *slog.Logger, st *store.Store, opts ...Option
 	s.limiter = newLoginLimiter(maxLoginFails, loginBlockTime, s.now)
 
 	s.pages = make(map[string]*template.Template)
-	for _, page := range []string{"login", "home", "rule", "error"} {
+	for _, page := range []string{"login", "home", "rule", "wizard", "error"} {
 		t, err := template.ParseFS(templateFS, "templates/layout.html", "templates/"+page+".html")
 		if err != nil {
 			return nil, fmt.Errorf("no se pudo cargar la plantilla %s: %w", page, err)
@@ -119,6 +120,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /logout", s.handleLogout)
 	mux.Handle("GET /{$}", s.requireAuth(http.HandlerFunc(s.handleHome)))
 	mux.Handle("POST /reglas/{id}/estado", s.requireAuth(http.HandlerFunc(s.handleRuleStatus)))
+	mux.Handle("GET /reglas/nueva", s.requireAuth(http.HandlerFunc(s.handleWizardNewForm)))
+	mux.Handle("POST /reglas/nueva", s.requireAuth(http.HandlerFunc(s.handleWizardNew)))
+	mux.Handle("GET /reglas/{id}/paso/{n}", s.requireAuth(http.HandlerFunc(s.handleWizardStepForm)))
+	mux.Handle("POST /reglas/{id}/paso/{n}", s.requireAuth(http.HandlerFunc(s.handleWizardStep)))
 	mux.Handle("GET /reglas/{id}", s.requireAuth(http.HandlerFunc(s.handleRuleDetail)))
 	mux.Handle("POST /reglas/{id}/ajustes", s.requireAuth(http.HandlerFunc(s.handleRuleAdjust)))
 
@@ -139,6 +144,7 @@ type pageData struct {
 	Error    string
 	Rows     []ruleRow
 	Rule     *ruleDetail
+	Wizard   *wizardView
 }
 
 func (s *Server) render(w http.ResponseWriter, page string, code int, data pageData) {
