@@ -27,6 +27,11 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Subcomandos de consola (solo lectura). Sin subcomando, o con uno desconocido, arranca el servidor.
+	if args := os.Args[1:]; len(args) > 0 && args[0] == subcommandQuerylog {
+		os.Exit(runQuerylogCommand(ctx, cfg, args[1:], os.Stdout, os.Stderr))
+	}
+
 	if err := run(ctx, cfg, logger); err != nil {
 		logger.Error("error en el servidor HTTP", "error", err)
 		os.Exit(1)
