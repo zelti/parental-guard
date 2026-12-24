@@ -62,7 +62,13 @@ type bucketKey struct {
 type Option func(*Tracker)
 
 // WithInterval cambia cada cuánto corre un tick (30 s por defecto).
-func WithInterval(d time.Duration) Option { return func(t *Tracker) { t.interval = d } }
+func WithInterval(d time.Duration) Option {
+	return func(t *Tracker) {
+		if d > 0 {
+			t.interval = d
+		}
+	}
+}
 
 // New crea el worker. loc es la zona horaria que define el día de consumo.
 func New(src Source, st Store, loc *time.Location, logger *slog.Logger, opts ...Option) *Tracker {
@@ -100,25 +106,28 @@ func (t *Tracker) Tick(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("listando reglas activas: %w", err)
 	}
-	if len(rules) == 0 {
-		return nil
-	}
-	if err := t.refreshCatalog(ctx, now); err != nil {
-		return err
-	}
 
 	end := now.Add(-grace).Truncate(time.Minute) // solo minutos completos: [start, end)
 	cur, err := t.st.GetQuerylogCursor(ctx)
 	if err != nil {
 		return fmt.Errorf("leyendo cursor: %w", err)
 	}
+	// Nunca se cuenta nada anterior a hoy: esos minutos ya se purgaron.
+	y, mo, d := now.In(t.loc).Date()
+	todayStart := time.Date(y, mo, d, 0, 0, 0, 0, t.loc)
 	start := cur.LastTimestamp
-	if start.IsZero() {
-		y, m, d := now.In(t.loc).Date()
-		start = time.Date(y, m, d, 0, 0, 0, 0, t.loc)
+	if start.Before(todayStart) {
+		start = todayStart
 	}
 	if !start.Before(end) {
 		return nil
+	}
+	// Sin reglas activas el cursor avanza igual: reactivar una regla no cuenta el tráfico de antes.
+	if len(rules) == 0 {
+		return t.st.ApplyUsage(ctx, nil, store.QuerylogCursor{LastTimestamp: end})
+	}
+	if err := t.refreshCatalog(ctx, now); err != nil {
+		return err
 	}
 
 	entries, err := t.readRange(ctx, start, end)
@@ -128,6 +137,7 @@ func (t *Tracker) Tick(ctx context.Context, now time.Time) error {
 	// Cronológico, para que accrue vea los minutos en orden.
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Time.Before(entries[j].Time) })
 
+	today := todayStart.Format("2006-01-02")
 	var deltas []store.UsageDelta
 	newLast := map[bucketKey]time.Time{}
 	for _, r := range rules {
@@ -137,6 +147,9 @@ func (t *Tracker) Tick(ctx context.Context, now time.Time) error {
 			byDate, last := accrue(t.lastActive[k], mins, r.MaxGapMinutes, t.loc)
 			newLast[k] = last
 			for date, n := range byDate {
+				if date < today {
+					continue
+				}
 				deltas = append(deltas, store.UsageDelta{RuleID: r.ID, Date: date, DeviceIP: bucket, Minutes: n})
 			}
 		}
@@ -160,6 +173,7 @@ func (t *Tracker) purgeIfNewDay(ctx context.Context, now time.Time) error {
 		return fmt.Errorf("reiniciando el día: %w", err)
 	}
 	t.lastPurge = today
+	clear(t.lastActive)
 	return nil
 }
 
@@ -241,8 +255,8 @@ func (t *Tracker) hitsFor(r store.Rule, entries []adguard.QueryLogEntry) []hit {
 		if e.Filtered() {
 			continue
 		}
-		svc := t.matcher.Match(e.Question.Name)
-		if svc == "" || !services[svc] {
+		svcs := t.matcher.Match(e.Question.Name)
+		if len(svcs) == 0 {
 			continue
 		}
 		addr, err := netip.ParseAddr(e.Client)
@@ -256,7 +270,12 @@ func (t *Tracker) hitsFor(r store.Rule, entries []adguard.QueryLogEntry) []hit {
 		if r.CountMode == store.CountModePerDevice {
 			bucket = addr.String()
 		}
-		hits = append(hits, hit{bucket: bucket, service: svc, minute: e.Time.Truncate(time.Minute)})
+		minute := e.Time.UTC().Truncate(time.Minute)
+		for _, svc := range svcs {
+			if services[svc] {
+				hits = append(hits, hit{bucket: bucket, service: svc, minute: minute})
+			}
+		}
 	}
 	return hits
 }

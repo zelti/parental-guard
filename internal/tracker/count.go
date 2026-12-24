@@ -21,7 +21,8 @@ func activeMinutes(hits []hit, minQueries int) map[string][]time.Time {
 	}
 	counts := map[key]int{}
 	for _, h := range hits {
-		counts[key{h.bucket, h.service, h.minute}]++
+		// UTC sin reloj monotónico: time.Time como clave compara también el *Location.
+		counts[key{h.bucket, h.service, h.minute.UTC().Truncate(time.Minute)}]++
 	}
 	seen := map[string]map[time.Time]bool{}
 	for k, n := range counts {

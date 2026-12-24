@@ -34,8 +34,14 @@ func TestActiveMinutes(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := activeMinutes(tc.hits, tc.min); !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("activeMinutes = %v, se esperaba %v", got, tc.want)
+			want := map[string][]time.Time{}
+			for b, ms := range tc.want {
+				for _, m := range ms {
+					want[b] = append(want[b], m.UTC())
+				}
+			}
+			if got := activeMinutes(tc.hits, tc.min); !reflect.DeepEqual(got, want) {
+				t.Errorf("activeMinutes = %v, se esperaba %v", got, want)
 			}
 		})
 	}
@@ -64,5 +70,19 @@ func TestAccrue(t *testing.T) {
 				t.Errorf("accrue = %v, %v; se esperaba %v, %v", got, last, tc.wantDate, tc.wantLast)
 			}
 		})
+	}
+}
+
+// Dos *Location distintos con el mismo offset (como al decodificar JSON de AdGuard) no deben partir un minuto.
+func TestActiveMinutesDistinctLocationPointers(t *testing.T) {
+	a := time.Date(2026, 3, 10, 10, 0, 5, 0, time.FixedZone("", -3*3600))
+	b := time.Date(2026, 3, 10, 10, 0, 30, 0, time.FixedZone("", -3*3600))
+	hits := []hit{
+		{"", "yt", a.Truncate(time.Minute)},
+		{"", "yt", b.Truncate(time.Minute)},
+	}
+	got := activeMinutes(hits, 2)
+	if len(got[""]) != 1 {
+		t.Errorf("activeMinutes = %v, se esperaba 1 minuto activo", got)
 	}
 }
