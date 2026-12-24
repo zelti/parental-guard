@@ -1,0 +1,13 @@
+{{define "content"}}
+<section class="card login">
+  <h1>Entrar</h1>
+  {{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
+  <form method="post" action="/login" class="form">
+    <label for="usuario">Usuario</label>
+    <input id="usuario" name="usuario" type="text" autocomplete="username" autocapitalize="none" required autofocus>
+    <label for="clave">Clave</label>
+    <input id="clave" name="clave" type="password" autocomplete="current-password" required>
+    <button type="submit" class="btn">Entrar</button>
+  </form>
+</section>
+{{end}}

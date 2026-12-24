@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/zelti/parental-guard/internal/config"
+	"github.com/zelti/parental-guard/internal/web"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -33,33 +34,15 @@ func main() {
 	}
 
 	if err := run(ctx, cfg, logger); err != nil {
-		logger.Error("error en el servidor HTTP", "error", err)
+		logger.Error("no se pudo ejecutar el servidor web", "error", err)
 		os.Exit(1)
 	}
 }
 
-func newMux() *http.ServeMux {
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("Parental Guard activo\n"))
-	})
-
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"status":"ok"}` + "\n"))
-	})
-
-	return mux
-}
-
-func newServer(cfg config.Config) *http.Server {
+func newServer(cfg config.Config, handler http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              cfg.Port,
-		Handler:           newMux(),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
@@ -68,7 +51,11 @@ func newServer(cfg config.Config) *http.Server {
 }
 
 func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
-	srv := newServer(cfg)
+	site, err := web.New(cfg, logger)
+	if err != nil {
+		return err
+	}
+	srv := newServer(cfg, site.Handler())
 
 	errCh := make(chan error, 1)
 	go func() {
