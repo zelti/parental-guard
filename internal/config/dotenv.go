@@ -9,6 +9,7 @@ import (
 
 // LoadDotEnv lee un archivo .env con líneas CLAVE=valor y copia al entorno del proceso las
 // variables que aún no estén definidas. Una variable ya definida (aunque esté vacía) no se pisa.
+// Si una clave aparece varias veces en el archivo, gana la última aparición.
 // Si el archivo no existe no es un error: el .env es opcional.
 //
 // Admite comentarios (#), líneas vacías, el prefijo "export " y valores entre comillas simples o
@@ -24,23 +25,24 @@ func LoadDotEnv(path string) error {
 	}
 
 	// Primero se analiza todo el archivo: si una línea es inválida, no se define ninguna variable.
-	type asignacion struct{ clave, valor string }
-	var asignaciones []asignacion
+	values := make(map[string]string)
 	for i, line := range strings.Split(string(data), "\n") {
 		key, value, ok, err := parseDotEnvLine(line)
 		if err != nil {
 			return fmt.Errorf("%s, línea %d: %w", path, i+1, err)
 		}
 		if ok {
-			asignaciones = append(asignaciones, asignacion{key, value})
+			values[key] = value
 		}
 	}
 
-	for _, a := range asignaciones {
-		if _, defined := os.LookupEnv(a.clave); defined {
+	// Se filtra contra el entorno antes de definir nada, así que una clave repetida no se descarta
+	// por la primera aparición que la defina.
+	for key, value := range values {
+		if _, defined := os.LookupEnv(key); defined {
 			continue
 		}
-		if err := os.Setenv(a.clave, a.valor); err != nil {
+		if err := os.Setenv(key, value); err != nil {
 			return fmt.Errorf("no se pudo definir la variable de %s: %w", path, err)
 		}
 	}
@@ -50,7 +52,7 @@ func LoadDotEnv(path string) error {
 // parseDotEnvLine interpreta una línea del .env. ok es false cuando la línea no define variable
 // (vacía o comentario).
 func parseDotEnvLine(line string) (key, value string, ok bool, err error) {
-	line = strings.TrimSpace(strings.TrimRight(line, "\r"))
+	line = strings.TrimSpace(line)
 	if line == "" || strings.HasPrefix(line, "#") {
 		return "", "", false, nil
 	}
