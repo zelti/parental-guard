@@ -44,6 +44,18 @@ LazyVim ya tiene los extras `lang.go` y `dap.core`. Las herramientas (`gopls`, `
   servicios cuenta **una sola vez**. Para límites separados por servicio se crean reglas distintas
   (ej. "Saul-YouTube", "Saul-TikTok").
 
+## Configuración y `.env`
+
+- **Origen de la configuración:** variables de entorno. Al arrancar, el programa lee `.env` de la carpeta
+  de trabajo (la del proyecto) y copia al entorno solo las variables que aún no estén definidas. Así no hace
+  falta exportar `ADMIN_PASSWORD` a mano. Si el archivo no existe no pasa nada. Una variable ya definida en el
+  entorno gana sobre el archivo, aunque esté vacía.
+- **Plantilla:** `.env.example` lista todas las variables sin valores reales. `.env` está en `.gitignore` y no
+  se versiona.
+- **Pasos para el sitio de develop:** copiar `.env.example` a `.env` en la carpeta del proyecto, poner
+  `ADMIN_PASSWORD`, reiniciar la app (el `.env` se lee solo al arrancar) y comprobar que `/login` ya no avisa
+  de panel cerrado. Cada worktree necesita su propio `.env`, porque no se versiona.
+
 ## 3. Conteo de tiempo (propuesta)
 
 Idea original: cada minuto revisar si hubo peticiones al servicio en el último minuto y sumar 1.
