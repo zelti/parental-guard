@@ -636,3 +636,41 @@ func TestOpenRelativePath(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestApplyUsage(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t)
+	rule, err := s.CreateRule(ctx, NewRule("Saul"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursorAt := time.Date(2026, 3, 10, 10, 0, 0, 0, time.UTC)
+
+	if err := s.ApplyUsage(ctx, []UsageDelta{
+		{RuleID: rule.ID, Date: "2026-03-10", Minutes: 2},
+		{RuleID: rule.ID, Date: "2026-03-10", Minutes: 3},
+	}, QuerylogCursor{LastTimestamp: cursorAt}); err != nil {
+		t.Fatalf("ApplyUsage falló: %v", err)
+	}
+	if u, _ := s.GetDailyUsage(ctx, rule.ID, "2026-03-10", ""); u.UsedMinutes != 5 {
+		t.Errorf("consumo = %d, se esperaba 5", u.UsedMinutes)
+	}
+	if c, _ := s.GetQuerylogCursor(ctx); !c.LastTimestamp.Equal(cursorAt) {
+		t.Errorf("cursor = %v, se esperaba %v", c.LastTimestamp, cursorAt)
+	}
+
+	// Un delta inválido revierte todo, incluido el cursor.
+	err = s.ApplyUsage(ctx, []UsageDelta{
+		{RuleID: rule.ID, Date: "2026-03-10", Minutes: 10},
+		{RuleID: rule.ID, Date: "2026-03-10", DeviceIP: "10.0.0.1", Minutes: 1}, // regla compartida: IP no permitida
+	}, QuerylogCursor{LastTimestamp: cursorAt.Add(time.Hour)})
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("error = %v, se esperaba ErrInvalidInput", err)
+	}
+	if u, _ := s.GetDailyUsage(ctx, rule.ID, "2026-03-10", ""); u.UsedMinutes != 5 {
+		t.Errorf("tras rollback consumo = %d, se esperaba 5", u.UsedMinutes)
+	}
+	if c, _ := s.GetQuerylogCursor(ctx); !c.LastTimestamp.Equal(cursorAt) {
+		t.Errorf("tras rollback cursor = %v, se esperaba %v", c.LastTimestamp, cursorAt)
+	}
+}

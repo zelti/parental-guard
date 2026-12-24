@@ -7,12 +7,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/zelti/parental-guard/internal/adguard"
 	"github.com/zelti/parental-guard/internal/config"
 	"github.com/zelti/parental-guard/internal/store"
+	"github.com/zelti/parental-guard/internal/tracker"
 	"github.com/zelti/parental-guard/internal/web"
 )
 
@@ -65,6 +67,11 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	}
 	defer st.Close()
 
+	var workers sync.WaitGroup
+	defer workers.Wait() // corre después de cancel y antes de st.Close
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	// El catálogo de servicios del asistente sale de AdGuard (solo lectura); sin ADGUARD_URL el paso 2 avisa.
 	var opts []web.Option
 	if cfg.AdGuardURL != "" {
@@ -73,8 +80,15 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 			return err
 		}
 		opts = append(opts, web.WithCatalog(client))
+
+		// Worker de conteo de tiempo: solo lee el querylog de AdGuard.
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			tracker.New(client, st, cfg.Location, logger).Run(ctx)
+		}()
 	} else {
-		logger.Warn("falta ADGUARD_URL: el asistente de reglas no podrá listar los servicios")
+		logger.Warn("falta ADGUARD_URL: el asistente no podrá listar los servicios y no se contará el tiempo de uso")
 	}
 
 	site, err := web.New(cfg, logger, st, opts...)
@@ -98,8 +112,8 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return err
 	case <-ctx.Done():
 		logger.Info("señal de cierre recibida, apagando servidor")
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-		defer cancel()
+		shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancelShutdown()
 
 		if err := srv.Shutdown(shutdownCtx); err != nil {
 			return err

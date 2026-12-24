@@ -71,6 +71,13 @@ Propuesta (configurable por regla):
 - Las consultas ya bloqueadas por AdGuard (`reason` que empieza con `Filtered`) no cuentan.
 - Opcional: bajar `cache_ttl_max` en AdGuard para que los clientes consulten más seguido.
 
+Decisiones de implementación del worker (`internal/tracker`, ticket #7):
+- **Umbral por servicio:** un minuto es activo si *algún* servicio de la regla tiene ≥ *X* consultas en ese minuto; dos apps con una consulta cada una no suman. Varios servicios activos en el mismo minuto cuentan una vez.
+- **Equipos:** si la regla tiene equipos, solo cuentan esas IPs; si no tiene ninguno, cuentan todos los clientes. En modo `per_device` la bolsa es la IP del cliente.
+- **Cursor en frontera de minuto:** cada tick (30 s) procesa solo minutos completos (con 5 s de gracia) y guarda como cursor el inicio del primer minuto sin procesar; el minuto en curso se relee en el tick siguiente. Sin cursor se parte desde las 00:00 de hoy. Consumo y cursor se guardan en una transacción.
+- **Huecos:** un hueco de 1 a *N* minutos entre dos minutos activos del mismo día se suma al llegar el siguiente minuto activo. El hueco final no cuenta y no se rellena entre días. El último minuto activo se guarda en memoria: tras un reinicio se puede perder como mucho un hueco.
+- **Medianoche:** el primer tick y cada cambio de fecha (zona horaria configurada) purgan consumos y ajustes de días anteriores.
+
 ## 4. Modelo: la "Regla"
 
 Una regla agrupa todo bajo un **nombre único** (ej. "Saul"). Se crea con un **asistente (wizard)**:

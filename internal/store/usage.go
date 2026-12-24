@@ -454,3 +454,67 @@ func validateUsageDate(raw string) (string, error) {
 	}
 	return trimmed, nil
 }
+
+// UsageDelta es una suma de minutos para una regla, fecha y bolsa.
+type UsageDelta struct {
+	RuleID   int64
+	Date     string
+	DeviceIP string
+	Minutes  int
+}
+
+// ApplyUsage suma todos los deltas y guarda el cursor del querylog en una sola transacción:
+// si algo falla no se aplica nada, y un corte entre ambos pasos no duplica minutos.
+func (s *Store) ApplyUsage(ctx context.Context, deltas []UsageDelta, cursor QuerylogCursor) error {
+	if cursor.LastTimestamp.IsZero() && strings.TrimSpace(cursor.LastEntryKey) != "" {
+		return fmt.Errorf("%w: no se puede guardar last_entry_key sin last_timestamp", ErrInvalidInput)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("error iniciando transacción de consumo: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	now := formatTimestamp(time.Now())
+	for _, d := range deltas {
+		if d.Minutes < 0 {
+			return fmt.Errorf("%w: los minutos a sumar deben ser >= 0", ErrInvalidInput)
+		}
+		date, ip, err := s.validateBucketTarget(ctx, tx, d.RuleID, d.Date, d.DeviceIP)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO daily_usage (rule_id, usage_date, device_ip, used_minutes, updated_at)
+			VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT (rule_id, usage_date, device_ip) DO UPDATE SET
+				used_minutes = daily_usage.used_minutes + excluded.used_minutes,
+				updated_at = excluded.updated_at`,
+			d.RuleID, date, ip, d.Minutes, now,
+		); err != nil {
+			return fmt.Errorf("error guardando consumo diario: %w", err)
+		}
+	}
+
+	var lastTS string
+	if !cursor.LastTimestamp.IsZero() {
+		lastTS = formatTimestamp(cursor.LastTimestamp)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO querylog_cursor (id, last_timestamp, last_entry_key, updated_at)
+		VALUES (1, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET
+			last_timestamp = excluded.last_timestamp,
+			last_entry_key = excluded.last_entry_key,
+			updated_at = excluded.updated_at`,
+		lastTS, strings.TrimSpace(cursor.LastEntryKey), now,
+	); err != nil {
+		return fmt.Errorf("error guardando cursor de querylog: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("error confirmando consumo: %w", err)
+	}
+	return nil
+}
