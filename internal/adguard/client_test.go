@@ -45,7 +45,7 @@ const querylogFixture = `{
       "cached": false,
       "client": "192.168.1.20",
       "elapsedMs": "1.25",
-      "question": {"class": "IN", "host": "www.youtube.com", "type": "A"},
+      "question": {"class": "IN", "name": "www.youtube.com", "type": "A"},
       "reason": "FilteredBlackList",
       "status": "NOERROR",
       "time": "2026-12-24T12:30:00.123456-03:00",
@@ -57,7 +57,7 @@ const querylogFixture = `{
       "client": "192.168.1.20",
       "client_info": {"name": "pc-dev", "ids": ["192.168.1.20"], "disallowed": false},
       "elapsedMs": "0.5",
-      "question": {"class": "IN", "host": "example.com", "type": "AAAA"},
+      "question": {"class": "IN", "name": "example.com", "type": "AAAA"},
       "reason": "NotFilteredNotFound",
       "status": "NOERROR",
       "time": "2026-12-24T12:29:00Z",
@@ -567,4 +567,52 @@ func equalQuery(a, b url.Values) bool {
 		}
 	}
 	return true
+}
+
+func TestQuestionNameAndLegacyHost(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"name (AdGuard actual)", `{"name":"example.com","type":"A"}`, "example.com"},
+		{"host (versiones antiguas)", `{"host":"legacy.example","type":"A"}`, "legacy.example"},
+		{"name tiene prioridad sobre host", `{"name":"nuevo.example","host":"viejo.example"}`, "nuevo.example"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var q Question
+			if err := json.Unmarshal([]byte(tc.raw), &q); err != nil {
+				t.Fatalf("Unmarshal: %v", err)
+			}
+			if q.Name != tc.want {
+				t.Errorf("Name = %q, se esperaba %q", q.Name, tc.want)
+			}
+		})
+	}
+}
+
+// Un JSON producido por -json ("elapsed_ms", "name") debe volver a decodificarse sin perder datos.
+func TestQueryLogEntryJSONRoundTrip(t *testing.T) {
+	orig := QueryLogEntry{
+		Time:     time.Date(2026, 12, 24, 15, 30, 0, 0, time.UTC),
+		Client:   "192.168.1.20",
+		Question: Question{Name: "www.youtube.com", Type: "A", Class: "IN"},
+		Reason:   "FilteredBlackList",
+		Elapsed:  2.5,
+	}
+	raw, err := json.Marshal(orig)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	var back QueryLogEntry
+	if err := json.Unmarshal(raw, &back); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if back.Elapsed != 2.5 {
+		t.Errorf("Elapsed = %v tras ida y vuelta, se esperaba 2.5 (JSON: %s)", back.Elapsed, raw)
+	}
+	if back.Question.Name != "www.youtube.com" || !back.Filtered() {
+		t.Errorf("entrada perdió datos: %+v", back)
+	}
 }

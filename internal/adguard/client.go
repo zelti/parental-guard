@@ -208,12 +208,15 @@ func (e *QueryLogEntry) UnmarshalJSON(data []byte) error {
 	type plain QueryLogEntry // sin métodos, para no recursar
 	aux := struct {
 		*plain
-		ElapsedMs flexFloat `json:"elapsedMs"`
+		ElapsedMs *flexFloat `json:"elapsedMs"`
 	}{plain: (*plain)(e)}
 	if err := json.Unmarshal(data, &aux); err != nil {
 		return err
 	}
-	e.Elapsed = float64(aux.ElapsedMs)
+	// Solo se pisa Elapsed si vino "elapsedMs": así un JSON de -json ("elapsed_ms") no se pierde.
+	if aux.ElapsedMs != nil {
+		e.Elapsed = float64(*aux.ElapsedMs)
+	}
 	return nil
 }
 
@@ -225,12 +228,28 @@ func (e QueryLogEntry) Filtered() bool {
 
 // Question es la pregunta DNS de una entrada del querylog.
 type Question struct {
-	Name  string `json:"host"`
+	Name  string `json:"name"`
 	Type  string `json:"type"`
 	Class string `json:"class"`
 }
 
 // ClientInfo describe el cliente que hizo la consulta, según AdGuard (solo los campos que usamos).
+// UnmarshalJSON lee "name" (AdGuard Home actual). Versiones antiguas usan "host": se usa como respaldo.
+func (q *Question) UnmarshalJSON(data []byte) error {
+	type plain Question // sin métodos, para no recursar
+	aux := struct {
+		*plain
+		Host string `json:"host"`
+	}{plain: (*plain)(q)}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	if q.Name == "" {
+		q.Name = aux.Host
+	}
+	return nil
+}
+
 type ClientInfo struct {
 	Name string   `json:"name"`
 	IDs  []string `json:"ids"`

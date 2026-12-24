@@ -272,7 +272,7 @@ func TestRunQuerylogCommandEndToEnd(t *testing.T) {
 			t.Errorf("credenciales incorrectas: ok=%v user=%q", ok, u)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"oldest":"2026-12-24T15:29:00Z","data":[{"client":"192.168.1.20","elapsedMs":"1","question":{"host":"www.youtube.com","type":"A","class":"IN"},"reason":"FilteredBlackList","time":"2026-12-24T15:30:00Z"}]}`)
+		_, _ = io.WriteString(w, `{"oldest":"2026-12-24T15:29:00Z","data":[{"client":"192.168.1.20","elapsedMs":"1","question":{"name":"www.youtube.com","type":"A","class":"IN"},"reason":"FilteredBlackList","time":"2026-12-24T15:30:00Z"}]}`)
 	}))
 	t.Cleanup(srv.Close)
 
