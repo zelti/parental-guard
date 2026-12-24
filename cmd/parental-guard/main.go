@@ -20,6 +20,12 @@ const shutdownTimeout = 10 * time.Second
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 
+	// El .env es opcional: sus variables solo se usan si no están ya definidas en el entorno.
+	if err := config.LoadDotEnv(".env"); err != nil {
+		logger.Error("error al leer el archivo .env", "error", err)
+		os.Exit(1)
+	}
+
 	cfg, err := config.Load()
 	if err != nil {
 		logger.Error("error al cargar la configuración", "error", err)
