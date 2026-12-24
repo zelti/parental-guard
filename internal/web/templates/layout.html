@@ -1,0 +1,25 @@
+{{define "layout"}}<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · Parental Guard</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <span class="brand">Parental Guard</span>
+  {{if .LoggedIn}}
+  <form method="post" action="/logout" class="logout">
+    <span class="user">{{.User}}</span>
+    <button type="submit" class="btn btn-secondary">Salir</button>
+  </form>
+  {{end}}
+</header>
+<main class="content">
+{{template "content" .}}
+</main>
+</body>
+</html>
+{{end}}

@@ -10,17 +10,34 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/zelti/parental-guard/internal/config"
+	"github.com/zelti/parental-guard/internal/web"
 )
 
+func testConfig() config.Config {
+	return config.Config{
+		Port:          "127.0.0.1:0",
+		TimeZone:      "America/Santiago",
+		AdminUser:     "admin",
+		AdminPassword: "clave-de-prueba",
+	}
+}
+
 func TestRoutes(t *testing.T) {
-	mux := newMux()
+	site, err := web.New(testConfig(), slog.New(slog.NewTextHandler(io.Discard, nil)), web.WithBcryptCost(bcrypt.MinCost))
+	if err != nil {
+		t.Fatalf("web.New() devolvió error: %v", err)
+	}
+	mux := newServer(testConfig(), site.Handler()).Handler
 
 	tests := []struct {
 		name            string
 		method          string
 		target          string
 		wantCode        int
+		wantLocation    string
 		wantContentType string
 		wantBodySubstr  string
 	}{
@@ -33,12 +50,11 @@ func TestRoutes(t *testing.T) {
 			wantBodySubstr:  `"status":"ok"`,
 		},
 		{
-			name:            "raiz responde activo",
-			method:          http.MethodGet,
-			target:          "/",
-			wantCode:        http.StatusOK,
-			wantContentType: "text/plain",
-			wantBodySubstr:  "Parental Guard activo",
+			name:         "raiz sin sesion redirige al login",
+			method:       http.MethodGet,
+			target:       "/",
+			wantCode:     http.StatusSeeOther,
+			wantLocation: "/login",
 		},
 		{
 			name:     "metodo no permitido en healthz",
@@ -68,6 +84,12 @@ func TestRoutes(t *testing.T) {
 				t.Fatalf("código HTTP = %d, esperaba %d", res.StatusCode, tc.wantCode)
 			}
 
+			if tc.wantLocation != "" {
+				if got := res.Header.Get("Location"); got != tc.wantLocation {
+					t.Errorf("Location = %q, esperaba %q", got, tc.wantLocation)
+				}
+			}
+
 			if tc.wantContentType != "" {
 				ct := res.Header.Get("Content-Type")
 				if !strings.Contains(ct, tc.wantContentType) {
@@ -91,10 +113,7 @@ func TestRoutes(t *testing.T) {
 func TestRunGracefulShutdown(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	cfg := config.Config{
-		Port:     "127.0.0.1:0",
-		TimeZone: "America/Santiago",
-	}
+	cfg := testConfig()
 
 	done := make(chan error, 1)
 	go func() {
@@ -111,5 +130,16 @@ func TestRunGracefulShutdown(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("run() tardó demasiado en detenerse tras cancelar el contexto")
+	}
+}
+
+func TestRunRequiresAdminPassword(t *testing.T) {
+	cfg := testConfig()
+	cfg.AdminPassword = ""
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	err := run(context.Background(), cfg, logger)
+	if err == nil || !strings.Contains(err.Error(), "ADMIN_PASSWORD") {
+		t.Fatalf("run() sin clave: error = %v, esperaba uno que mencione ADMIN_PASSWORD", err)
 	}
 }
