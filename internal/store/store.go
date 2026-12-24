@@ -121,9 +121,14 @@ func buildDSN(path string) (string, error) {
 		return appendPragmas(path, pragmas)
 	}
 
+	// Una ruta relativa produciría una URI inválida ("file://nombre.db"): se pasa a absoluta.
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("%w: ruta de base de datos inválida %q: %v", ErrInvalidInput, path, err)
+	}
 	u := &url.URL{
 		Scheme: "file",
-		Path:   filepath.ToSlash(path),
+		Path:   filepath.ToSlash(abs),
 	}
 	return appendPragmas(u.String(), pragmas)
 }

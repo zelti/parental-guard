@@ -625,3 +625,14 @@ func TestStoreErrorCases(t *testing.T) {
 		t.Errorf("ClearDailyAdjustment inexistente = %v, esperaba ErrNotFound", err)
 	}
 }
+
+func TestOpenRelativePath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	s, err := Open("relativa.db")
+	if err != nil {
+		t.Fatalf("Open() con ruta relativa falló: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
