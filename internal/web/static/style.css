@@ -109,3 +109,54 @@ input:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
   .content { padding: 2rem; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Tabla de reglas, interruptor y detalle */
+a { color: var(--primary); }
+.table-wrap { padding: 0; overflow: hidden; }
+.rules { width: 100%; border-collapse: collapse; }
+.rules th, .rules td { padding: .7rem 1rem; text-align: left; overflow-wrap: anywhere; }
+.rules thead { display: none; }
+.rules tr { display: block; padding: .5rem 0; border-bottom: 1px solid var(--border); }
+.rules tr:last-child { border-bottom: 0; }
+.rules td { display: flex; justify-content: space-between; gap: 1rem; padding: .3rem 1rem; }
+.rules td::before { content: attr(data-label); color: var(--muted); font-weight: 600; }
+.rules form { margin: 0; }
+
+.switch {
+  position: relative;
+  width: 3rem;
+  height: 1.75rem;
+  padding: 0;
+  background: var(--border);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.switch .knob {
+  position: absolute;
+  top: .2rem;
+  left: .2rem;
+  width: 1.35rem;
+  height: 1.35rem;
+  background: #fff;
+  border-radius: 50%;
+  transition: transform .15s;
+}
+.switch[aria-checked="true"] { background: var(--primary); }
+.switch[aria-checked="true"] .knob { transform: translateX(1.25rem); }
+.switch:disabled { opacity: .45; cursor: not-allowed; }
+.switch:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+.stats { display: grid; grid-template-columns: auto 1fr; gap: .25rem 1rem; margin: 0 0 1rem; }
+.stats dt { color: var(--muted); }
+.stats dd { margin: 0; font-weight: 600; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+
+@media (min-width: 48rem) {
+  .rules thead { display: table-header-group; }
+  .rules th { color: var(--muted); border-bottom: 1px solid var(--border); }
+  .rules tr { display: table-row; padding: 0; border-bottom: 0; }
+  .rules td { display: table-cell; padding: .7rem 1rem; border-bottom: 1px solid var(--border); }
+  .rules td::before { content: none; }
+  .rules tr:last-child td { border-bottom: 0; }
+}

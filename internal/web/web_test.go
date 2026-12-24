@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/zelti/parental-guard/internal/config"
+	"github.com/zelti/parental-guard/internal/store"
 )
 
 const (
@@ -42,14 +44,26 @@ func (c *fakeClock) Advance(d time.Duration) {
 
 func newTestHandler(t *testing.T) (http.Handler, *fakeClock) {
 	t.Helper()
+	h, _, clock := newTestEnv(t)
+	return h, clock
+}
+
+// newTestEnv crea el servidor con una base SQLite temporal y devuelve también el store.
+func newTestEnv(t *testing.T) (http.Handler, *store.Store, *fakeClock) {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("store.Open() devolvió error: %v", err)
+	}
+	t.Cleanup(func() { st.Close() })
 	clock := &fakeClock{t: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
 	cfg := config.Config{AdminUser: testUser, AdminPassword: testPassword}
-	srv, err := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)),
+	srv, err := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), st,
 		WithBcryptCost(bcrypt.MinCost), WithClock(clock.Now))
 	if err != nil {
 		t.Fatalf("New() devolvió error: %v", err)
 	}
-	return srv.Handler(), clock
+	return srv.Handler(), st, clock
 }
 
 func do(h http.Handler, req *http.Request) *http.Response {
@@ -113,7 +127,7 @@ func body(t *testing.T, res *http.Response) string {
 }
 
 func TestNoPasswordKeepsPanelClosed(t *testing.T) {
-	srv, err := New(config.Config{AdminUser: testUser}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	srv, err := New(config.Config{AdminUser: testUser}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	if err != nil {
 		t.Fatalf("New() sin clave no debe fallar: %v", err)
 	}
