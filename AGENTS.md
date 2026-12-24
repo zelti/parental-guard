@@ -63,7 +63,7 @@ All agents open in the main repo folder. It stays on `develop`, up to date (`git
 3. **Plan before coding** with the `agflow-plan` skill: write the plan on the ticket (approach, files, risks, verification). If the ticket is **Sensitive**, mark it blocked and wait for the user's approval of the plan before editing anything; otherwise start right away.
 4. Go into the folder (`cd .worktrees/t<n>`) and edit, commit and test **only there**: the stop hook recognizes the ticket by that folder. Tests: `.agflow/crew wt test <n> [args]`; other commands in the worktree's environment: `.agflow/crew wt run <n> <cmd…>`.
 5. If the ticket touches the UI, use the `agflow-verify` skill. Open the PR **against `develop`** from the worktree's branch (`gh pr create --base develop`), with `Closes #<n>` and what changed, why and how it was verified. That's the handover to the other agents: don't leave context only in your chat.
-6. Wait for CI, merge into `develop` and `.agflow/crew ticket done <n> [<session>]`. The ticket stays open until the change reaches `main`.
+6. Wait for CI and run `.agflow/crew wt smoke <n>`: it starts the app with your code and checks its site answers. If it fails, fix it, push, and run it again. Then merge into `develop` and `.agflow/crew ticket done <n> [<session>]`. The ticket stays open until the change reaches `main`.
 7. After the merge: `.agflow/crew ticket finish <n>` deletes the worktree and everything it created. If the ticket is abandoned: `release`, then `finish`.
 
 ### Check on stop, blocks and coordination
