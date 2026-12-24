@@ -1,0 +1,31 @@
+{{define "content"}}
+{{with .Rule}}
+<p><a href="/">← Reglas</a></p>
+<h1>{{.Name}}</h1>
+<p class="muted">{{.StatusText}} · {{.ModeText}}{{if .Services}} · Servicios: {{range $i, $s := .Services}}{{if $i}}, {{end}}{{$s}}{{end}}{{end}}</p>
+<div class="grid buckets">
+{{range .Buckets}}
+  <section class="card">
+    <h2>{{.Label}}</h2>
+    {{if .Blocked}}<p class="alert" role="status">Bloqueada hoy</p>{{end}}
+    <dl class="stats">
+      <dt>Usado</dt><dd>{{.Used}} min</dd>
+      <dt>Límite</dt><dd>{{.Base}} min</dd>
+      <dt>Extra</dt><dd>{{.Extra}} min</dd>
+      <dt>Permitido</dt><dd>{{.Allowed}} min</dd>
+    </dl>
+    <form method="post" action="/reglas/{{$.Rule.ID}}/ajustes" class="actions">
+      <input type="hidden" name="equipo" value="{{.DeviceIP}}">
+      <button type="submit" name="accion" value="mas15" class="btn btn-secondary">+15 min</button>
+      <button type="submit" name="accion" value="mas30" class="btn btn-secondary">+30 min</button>
+      <button type="submit" name="accion" value="mas60" class="btn btn-secondary">+60 min</button>
+      <button type="submit" name="accion" value="bloquear" class="btn">Bloquear ya</button>
+      <button type="submit" name="accion" value="quitar" class="btn btn-secondary">Quitar ajustes</button>
+    </form>
+  </section>
+{{else}}
+  <section class="card"><p class="muted">Esta regla no tiene equipos asignados.</p></section>
+{{end}}
+</div>
+{{end}}
+{{end}}

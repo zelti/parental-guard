@@ -1,9 +1,32 @@
 {{define "content"}}
-<h1>Inicio</h1>
-<div class="grid">
-  <section class="card">
-    <h2>Reglas</h2>
-    <p class="muted">Aquí podrás limitar por tiempo y horario el uso de servicios en cada equipo. Disponible próximamente.</p>
-  </section>
+<h1>Reglas</h1>
+{{if .Rows}}
+<div class="card table-wrap">
+<table class="rules">
+  <thead>
+    <tr><th>Regla</th><th>Estado</th><th>Modo</th><th>Consumo de hoy</th><th>Activa</th></tr>
+  </thead>
+  <tbody>
+  {{range .Rows}}
+    <tr>
+      <td data-label="Regla"><a href="/reglas/{{.ID}}">{{.Name}}</a></td>
+      <td data-label="Estado">{{.StatusText}}</td>
+      <td data-label="Modo">{{.ModeText}}</td>
+      <td data-label="Consumo de hoy">{{.Consumption}}</td>
+      <td data-label="Activa">
+        <form method="post" action="/reglas/{{.ID}}/estado">
+          <input type="hidden" name="estado" value="{{.NextStatus}}">
+          <button type="submit" class="switch" role="switch" aria-checked="{{.Active}}" aria-label="Activar {{.Name}}"{{if .Draft}} disabled{{end}}><span class="knob"></span></button>
+        </form>
+      </td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
 </div>
+{{else}}
+<section class="card">
+  <p class="muted">Aún no hay reglas. El asistente para crearlas llegará pronto.</p>
+</section>
+{{end}}
 {{end}}

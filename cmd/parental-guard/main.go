@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/zelti/parental-guard/internal/config"
+	"github.com/zelti/parental-guard/internal/store"
 	"github.com/zelti/parental-guard/internal/web"
 )
 
@@ -51,7 +52,13 @@ func newServer(cfg config.Config, handler http.Handler) *http.Server {
 }
 
 func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
-	site, err := web.New(cfg, logger)
+	st, err := store.Open(cfg.DBPath)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	site, err := web.New(cfg, logger, st)
 	if err != nil {
 		return err
 	}

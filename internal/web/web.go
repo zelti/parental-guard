@@ -17,6 +17,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/zelti/parental-guard/internal/config"
+	"github.com/zelti/parental-guard/internal/store"
 )
 
 const (
@@ -46,6 +47,8 @@ type Server struct {
 	sessions     *sessionStore
 	limiter      *loginLimiter
 	pages        map[string]*template.Template
+	store        *store.Store
+	loc          *time.Location
 }
 
 // Option ajusta un Server al construirlo (pensado sobre todo para tests).
@@ -61,10 +64,12 @@ func WithClock(now func() time.Time) Option {
 	return func(s *Server) { s.now = now }
 }
 
-// New construye el servidor. Sin clave de administrador el servidor arranca igual (para que
+// New construye el servidor con la base de datos st. Sin clave de administrador el servidor arranca igual (para que
 // /healthz responda), pero el panel queda cerrado: nadie puede entrar hasta definir ADMIN_PASSWORD.
-func New(cfg config.Config, logger *slog.Logger, opts ...Option) (*Server, error) {
+func New(cfg config.Config, logger *slog.Logger, st *store.Store, opts ...Option) (*Server, error) {
 	s := &Server{
+		store:      st,
+		loc:        locationOf(cfg),
 		logger:     logger,
 		adminUser:  cfg.AdminUser,
 		bcryptCost: bcrypt.DefaultCost,
@@ -90,7 +95,7 @@ func New(cfg config.Config, logger *slog.Logger, opts ...Option) (*Server, error
 	s.limiter = newLoginLimiter(maxLoginFails, loginBlockTime, s.now)
 
 	s.pages = make(map[string]*template.Template)
-	for _, page := range []string{"login", "home"} {
+	for _, page := range []string{"login", "home", "rule", "error"} {
 		t, err := template.ParseFS(templateFS, "templates/layout.html", "templates/"+page+".html")
 		if err != nil {
 			return nil, fmt.Errorf("no se pudo cargar la plantilla %s: %w", page, err)
@@ -113,6 +118,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /login", s.handleLogin)
 	mux.HandleFunc("POST /logout", s.handleLogout)
 	mux.Handle("GET /{$}", s.requireAuth(http.HandlerFunc(s.handleHome)))
+	mux.Handle("POST /reglas/{id}/estado", s.requireAuth(http.HandlerFunc(s.handleRuleStatus)))
+	mux.Handle("GET /reglas/{id}", s.requireAuth(http.HandlerFunc(s.handleRuleDetail)))
+	mux.Handle("POST /reglas/{id}/ajustes", s.requireAuth(http.HandlerFunc(s.handleRuleAdjust)))
 
 	// Rechaza los POST que vienen de otro origen (CSRF).
 	return securityHeaders(http.NewCrossOriginProtection().Handler(mux))
@@ -129,6 +137,8 @@ type pageData struct {
 	LoggedIn bool
 	User     string
 	Error    string
+	Rows     []ruleRow
+	Rule     *ruleDetail
 }
 
 func (s *Server) render(w http.ResponseWriter, page string, code int, data pageData) {
@@ -244,10 +254,6 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 	})
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
-}
-
-func (s *Server) handleHome(w http.ResponseWriter, _ *http.Request) {
-	s.render(w, "home", http.StatusOK, pageData{Title: "Inicio", LoggedIn: true, User: s.adminUser})
 }
 
 // securityHeaders añade las cabeceras de seguridad comunes a todas las respuestas.

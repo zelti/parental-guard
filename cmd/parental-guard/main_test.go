@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/zelti/parental-guard/internal/config"
+	"github.com/zelti/parental-guard/internal/store"
 	"github.com/zelti/parental-guard/internal/web"
 )
 
@@ -26,7 +28,12 @@ func testConfig() config.Config {
 }
 
 func TestRoutes(t *testing.T) {
-	site, err := web.New(testConfig(), slog.New(slog.NewTextHandler(io.Discard, nil)), web.WithBcryptCost(bcrypt.MinCost))
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("store.Open() devolvió error: %v", err)
+	}
+	defer st.Close()
+	site, err := web.New(testConfig(), slog.New(slog.NewTextHandler(io.Discard, nil)), st, web.WithBcryptCost(bcrypt.MinCost))
 	if err != nil {
 		t.Fatalf("web.New() devolvió error: %v", err)
 	}
@@ -114,6 +121,7 @@ func TestRunGracefulShutdown(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := testConfig()
+	cfg.DBPath = filepath.Join(t.TempDir(), "test.db")
 
 	done := make(chan error, 1)
 	go func() {
