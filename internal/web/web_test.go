@@ -112,10 +112,30 @@ func body(t *testing.T, res *http.Response) string {
 	return string(b)
 }
 
-func TestNewRequiresPassword(t *testing.T) {
-	_, err := New(config.Config{AdminUser: testUser}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if err == nil {
-		t.Fatal("New() sin clave debía fallar")
+func TestNoPasswordKeepsPanelClosed(t *testing.T) {
+	srv, err := New(config.Config{AdminUser: testUser}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatalf("New() sin clave no debe fallar: %v", err)
+	}
+	h := srv.Handler()
+
+	// Ni con usuario y clave vacíos ni con cualquier otra clave se puede entrar.
+	for _, password := range []string{"", "cualquiera"} {
+		res := do(h, loginRequest(testUser, password))
+		if res.StatusCode != http.StatusServiceUnavailable {
+			t.Fatalf("login sin clave configurada: código = %d, esperaba 503", res.StatusCode)
+		}
+		if res.Header.Get("Set-Cookie") != "" {
+			t.Fatal("sin clave configurada no se debe enviar cookie")
+		}
+		if !strings.Contains(body(t, res), "ADMIN_PASSWORD") {
+			t.Fatal("falta el aviso de que el panel está cerrado")
+		}
+	}
+
+	assertRedirect(t, getHome(h, nil), "/login")
+	if res := do(h, httptest.NewRequest(http.MethodGet, "/healthz", nil)); res.StatusCode != http.StatusOK {
+		t.Fatalf("/healthz sin clave: código = %d, esperaba 200", res.StatusCode)
 	}
 }
 

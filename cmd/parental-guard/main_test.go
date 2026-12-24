@@ -132,14 +132,3 @@ func TestRunGracefulShutdown(t *testing.T) {
 		t.Fatal("run() tardó demasiado en detenerse tras cancelar el contexto")
 	}
 }
-
-func TestRunRequiresAdminPassword(t *testing.T) {
-	cfg := testConfig()
-	cfg.AdminPassword = ""
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	err := run(context.Background(), cfg, logger)
-	if err == nil || !strings.Contains(err.Error(), "ADMIN_PASSWORD") {
-		t.Fatalf("run() sin clave: error = %v, esperaba uno que mencione ADMIN_PASSWORD", err)
-	}
-}

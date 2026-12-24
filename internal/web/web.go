@@ -26,6 +26,8 @@ const (
 	loginBlockTime = time.Minute
 	maxFormBytes   = 64 << 10
 	loginErrorText = "Usuario o clave incorrectos"
+	// panelClosedText se muestra cuando no hay clave de administrador configurada.
+	panelClosedText = "El panel está cerrado: falta configurar la clave del administrador (ADMIN_PASSWORD)."
 )
 
 //go:embed templates/*.html
@@ -59,13 +61,9 @@ func WithClock(now func() time.Time) Option {
 	return func(s *Server) { s.now = now }
 }
 
-// New construye el servidor. Falla si no hay clave de administrador configurada, para no dejar
-// el panel abierto por olvido.
+// New construye el servidor. Sin clave de administrador el servidor arranca igual (para que
+// /healthz responda), pero el panel queda cerrado: nadie puede entrar hasta definir ADMIN_PASSWORD.
 func New(cfg config.Config, logger *slog.Logger, opts ...Option) (*Server, error) {
-	if cfg.AdminPassword == "" {
-		return nil, errors.New("falta la clave del administrador: define la variable ADMIN_PASSWORD")
-	}
-
 	s := &Server{
 		logger:     logger,
 		adminUser:  cfg.AdminUser,
@@ -76,14 +74,18 @@ func New(cfg config.Config, logger *slog.Logger, opts ...Option) (*Server, error
 		opt(s)
 	}
 
-	hash, err := bcrypt.GenerateFromPassword([]byte(cfg.AdminPassword), s.bcryptCost)
-	if err != nil {
-		if errors.Is(err, bcrypt.ErrPasswordTooLong) {
-			return nil, errors.New("la clave del administrador es demasiado larga: máximo 72 bytes")
+	if cfg.AdminPassword == "" {
+		logger.Warn("falta la clave del administrador: define la variable ADMIN_PASSWORD; el panel queda cerrado hasta entonces")
+	} else {
+		hash, err := bcrypt.GenerateFromPassword([]byte(cfg.AdminPassword), s.bcryptCost)
+		if err != nil {
+			if errors.Is(err, bcrypt.ErrPasswordTooLong) {
+				return nil, errors.New("la clave del administrador es demasiado larga: máximo 72 bytes")
+			}
+			return nil, fmt.Errorf("no se pudo calcular el hash de la clave: %w", err)
 		}
-		return nil, fmt.Errorf("no se pudo calcular el hash de la clave: %w", err)
+		s.passwordHash = hash
 	}
-	s.passwordHash = hash
 	s.sessions = newSessionStore(sessionTTL, s.now)
 	s.limiter = newLoginLimiter(maxLoginFails, loginBlockTime, s.now)
 
@@ -164,10 +166,20 @@ func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
+	if s.passwordHash == nil {
+		s.render(w, "login", http.StatusOK, pageData{Title: "Entrar", Error: panelClosedText})
+		return
+	}
 	s.render(w, "login", http.StatusOK, pageData{Title: "Entrar"})
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	// Sin clave configurada no se puede entrar de ninguna forma.
+	if s.passwordHash == nil {
+		s.render(w, "login", http.StatusServiceUnavailable, pageData{Title: "Entrar", Error: panelClosedText})
+		return
+	}
+
 	ip := clientIP(r)
 	if s.limiter.blocked(ip) {
 		s.logger.Warn("login bloqueado por exceso de intentos", "ip", ip)

@@ -98,7 +98,8 @@ Una regla agrupa todo bajo un **nombre único** (ej. "Saul"). Se crea con un **a
         solo ese equipo. Útil para las TVs u otros equipos compartidos.
 - [ ] Usuarios del panel: ¿solo admin o varios? ¿los niños pueden ver su tiempo restante?
 - [x] **Login del panel** (#4): un único administrador con `ADMIN_USER` (por defecto `admin`) y
-      `ADMIN_PASSWORD`, **obligatoria**: sin ella el programa no arranca. La clave se guarda solo como
+      `ADMIN_PASSWORD`. Sin ella el programa arranca, pero el panel queda **cerrado** (nadie puede
+      entrar y `/login` lo avisa). La clave se guarda solo como
       hash bcrypt en memoria. Sesiones en memoria (cookie `HttpOnly`, `SameSite=Lax`, 12 h de duración
       absoluta): se pierden al reiniciar, lo que basta para una sola Pi. Límite de 5 intentos fallidos
       por IP con bloqueo de 1 minuto. Detrás de un proxy inverso todas las peticiones compartirían IP.
