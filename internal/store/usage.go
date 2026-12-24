@@ -34,27 +34,30 @@ func (s *Store) upsertDailyUsage(ctx context.Context, ruleID int64, usageDate st
 		return DailyUsage{}, err
 	}
 
-	now := formatTimestamp(time.Now())
-	query := `
-		INSERT INTO daily_usage (rule_id, usage_date, device_ip, used_minutes, updated_at)
-		VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT (rule_id, usage_date, device_ip) DO UPDATE SET
-			used_minutes = excluded.used_minutes,
-			updated_at = excluded.updated_at`
-	if additive {
-		query = `
-			INSERT INTO daily_usage (rule_id, usage_date, device_ip, used_minutes, updated_at)
-			VALUES (?, ?, ?, ?, ?)
-			ON CONFLICT (rule_id, usage_date, device_ip) DO UPDATE SET
-				used_minutes = daily_usage.used_minutes + excluded.used_minutes,
-				updated_at = excluded.updated_at`
-	}
-
-	if _, err := s.db.ExecContext(ctx, query, ruleID, normalizedDate, normalizedIP, minutes, now); err != nil {
-		return DailyUsage{}, fmt.Errorf("error guardando consumo diario: %w", err)
+	if err := execUpsertUsage(ctx, s.db, ruleID, normalizedDate, normalizedIP, minutes, additive); err != nil {
+		return DailyUsage{}, err
 	}
 
 	return s.getDailyUsageRow(ctx, ruleID, normalizedDate, normalizedIP)
+}
+
+// execUpsertUsage escribe el consumo ya validado: suma a lo existente si additive, o lo reemplaza.
+func execUpsertUsage(ctx context.Context, q dbQuerier, ruleID int64, date, ip string, minutes int, additive bool) error {
+	set := "excluded.used_minutes"
+	if additive {
+		set = "daily_usage.used_minutes + excluded.used_minutes"
+	}
+	_, err := q.ExecContext(ctx, `
+		INSERT INTO daily_usage (rule_id, usage_date, device_ip, used_minutes, updated_at)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (rule_id, usage_date, device_ip) DO UPDATE SET
+			used_minutes = `+set+`,
+			updated_at = excluded.updated_at`,
+		ruleID, date, ip, minutes, formatTimestamp(time.Now()))
+	if err != nil {
+		return fmt.Errorf("error guardando consumo diario: %w", err)
+	}
+	return nil
 }
 
 // GetDailyUsage devuelve el consumo diario para la regla y bolsa indicadas.
@@ -383,15 +386,18 @@ func (s *Store) SaveQuerylogCursor(ctx context.Context, cursor QuerylogCursor) e
 		return fmt.Errorf("%w: no se puede guardar last_entry_key sin last_timestamp", ErrInvalidInput)
 	}
 
-	now := formatTimestamp(time.Now())
-	_, err := s.db.ExecContext(ctx, `
+	return execSaveCursor(ctx, s.db, lastTS, entryKey)
+}
+
+func execSaveCursor(ctx context.Context, q dbQuerier, lastTS, entryKey string) error {
+	_, err := q.ExecContext(ctx, `
 		INSERT INTO querylog_cursor (id, last_timestamp, last_entry_key, updated_at)
 		VALUES (1, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET
 			last_timestamp = excluded.last_timestamp,
 			last_entry_key = excluded.last_entry_key,
 			updated_at = excluded.updated_at`,
-		lastTS, entryKey, now,
+		lastTS, entryKey, formatTimestamp(time.Now()),
 	)
 	if err != nil {
 		return fmt.Errorf("error guardando cursor de querylog: %w", err)
@@ -453,4 +459,52 @@ func validateUsageDate(raw string) (string, error) {
 		return "", fmt.Errorf("%w: fecha inválida %q, se esperaba YYYY-MM-DD", ErrInvalidInput, raw)
 	}
 	return trimmed, nil
+}
+
+// UsageDelta es una suma de minutos para una regla, fecha y bolsa.
+type UsageDelta struct {
+	RuleID   int64
+	Date     string
+	DeviceIP string
+	Minutes  int
+}
+
+// ApplyUsage suma todos los deltas y guarda el cursor del querylog en una sola transacción:
+// si algo falla no se aplica nada, y un corte entre ambos pasos no duplica minutos.
+func (s *Store) ApplyUsage(ctx context.Context, deltas []UsageDelta, cursor QuerylogCursor) error {
+	if cursor.LastTimestamp.IsZero() && strings.TrimSpace(cursor.LastEntryKey) != "" {
+		return fmt.Errorf("%w: no se puede guardar last_entry_key sin last_timestamp", ErrInvalidInput)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("error iniciando transacción de consumo: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	for _, d := range deltas {
+		if d.Minutes < 0 {
+			return fmt.Errorf("%w: los minutos a sumar deben ser >= 0", ErrInvalidInput)
+		}
+		date, ip, err := s.validateBucketTarget(ctx, tx, d.RuleID, d.Date, d.DeviceIP)
+		if err != nil {
+			return err
+		}
+		if err := execUpsertUsage(ctx, tx, d.RuleID, date, ip, d.Minutes, true); err != nil {
+			return err
+		}
+	}
+
+	var lastTS string
+	if !cursor.LastTimestamp.IsZero() {
+		lastTS = formatTimestamp(cursor.LastTimestamp)
+	}
+	if err := execSaveCursor(ctx, tx, lastTS, strings.TrimSpace(cursor.LastEntryKey)); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("error confirmando consumo: %w", err)
+	}
+	return nil
 }

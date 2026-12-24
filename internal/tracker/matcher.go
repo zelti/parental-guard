@@ -1,0 +1,52 @@
+package tracker
+
+import (
+	"slices"
+	"strings"
+)
+
+// matcher asocia nombres de dominio con el ID del servicio de AdGuard al que pertenecen.
+type matcher struct {
+	domains map[string][]string
+}
+
+// newMatcher construye el mapa dominio→servicio a partir de las reglas de AdGuard (`||dominio^`).
+// Ignora excepciones (`@@`), expresiones regulares, comentarios y cualquier otra sintaxis.
+func newMatcher(services map[string][]string) matcher {
+	m := matcher{domains: map[string][]string{}}
+	for id, rules := range services {
+		for _, r := range rules {
+			r = strings.TrimSpace(r)
+			if !strings.HasPrefix(r, "||") || !strings.HasSuffix(r, "^") {
+				continue
+			}
+			d := strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(r, "||"), "^"))
+			if d == "" || strings.ContainsAny(d, "/*$|^@") {
+				continue
+			}
+			m.domains[d] = append(m.domains[d], id)
+		}
+	}
+	return m
+}
+
+// Match devuelve los servicios a los que pertenece name (puede ser más de uno si comparten dominio o
+// si uno tiene un subdominio de otro). Sube por las etiquetas del dominio (a.b.youtube.com →
+// b.youtube.com → youtube.com), sin distinguir mayúsculas ni punto final.
+func (m matcher) Match(name string) []string {
+	name = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ".")
+	var out []string
+	for name != "" {
+		for _, id := range m.domains[name] {
+			if !slices.Contains(out, id) {
+				out = append(out, id)
+			}
+		}
+		i := strings.IndexByte(name, '.')
+		if i < 0 {
+			break
+		}
+		name = name[i+1:]
+	}
+	return out
+}
