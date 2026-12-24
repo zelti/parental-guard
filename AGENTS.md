@@ -2,7 +2,7 @@
 
 ## Parental Guard: reglas del proyecto
 
-Control parental sobre **AdGuard Home** (Raspberry Pi 4 en `192.168.0.50`): limita por tiempo y horario
+Control parental sobre **AdGuard Home** (Raspberry Pi 4 en la red local): limita por tiempo y horario
 el uso de servicios (YouTube, TikTok…) por equipo, con una interfaz web protegida por usuario y clave.
 Se escribe en **Go** y se despliega como imagen **Docker linux/arm64** en la Pi.
 
@@ -11,7 +11,7 @@ Se escribe en **Go** y se despliega como imagen **Docker linux/arm64** en la Pi.
 - **Idioma:** español para el texto de la interfaz, commits, PRs, comentarios en tickets, comentarios del
   código y respuestas al usuario. Los identificadores de Go van en inglés.
 - **Solo se construye desde tickets.** No escribas código fuera de un ticket salvo que el usuario lo pida.
-- **Nunca toques el AdGuard real ni la Pi** (`192.168.0.50`): nada de escribir reglas, cambiar clientes ni
+- **Nunca toques el AdGuard real ni la Pi** (el servidor AdGuard Home configurado por entorno): nada de escribir reglas, cambiar clientes ni
   desplegar sin la autorización explícita del usuario. Los tests usan un AdGuard falso (`httptest`).
 - **Stack:** biblioteca estándar (`net/http` con el ServeMux de Go 1.22+, `html/template`), SQLite sin CGO
   (`modernc.org/sqlite`), `golang.org/x/crypto/bcrypt`. Sin frameworks web. Zona horaria por defecto
