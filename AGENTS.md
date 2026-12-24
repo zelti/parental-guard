@@ -89,13 +89,14 @@ Run each of them as its own command, not chained with `&&` or `;` to other steps
 - Don't switch branches or run `git stash`, `reset` or `checkout` in the main folder or in a worktree that isn't yours (`.agflow/crew wt list` shows them).
 - A branch can be checked out in only one worktree at a time.
 
-### Stack notes: Go
+### Stack notes: Go on PHP DevForge
 
-- Run a ticket's commands through its worktree: `.agflow/crew wt run <n> <cmd…>` (runs in `.worktrees/t<n>` with `PORT` set to the worktree's own port).
+- Go is **not on the host PATH**: it runs in DevForge's Go container. For a ticket, always go through its worktree: `.agflow/crew wt run <n> <cmd…>` (it runs `forge run --go -C <worktree>` for you, with `PORT` set to the worktree's own port), e.g. `.agflow/crew wt run <n> go mod tidy`.
 - Tests: `.agflow/crew wt test <n> [args]` runs `go vet ./... && go test ./...`; extra args go to `go test` (e.g. `-run TestName -v`).
-- Format with `gofmt -w .` before committing: the check fails on any changed `.go` file that `gofmt -l` lists.
-- The program should read its listen port from `PORT` so each worktree serves on its own port, at `http://localhost:<8100+n>`.
+- Format with `.agflow/crew wt run <n> gofmt -w .` before committing: the check fails on any changed `.go` file that `gofmt -l` lists.
+- The program must listen on the port in `PORT`.
 
 **Checking in the browser** (agflow-verify skill):
-- Start the worktree's program on its own port: `.agflow/crew wt run <n> go run ./cmd/<app>` (the port is in `PORT`; `.agflow/crew wt url <n>` prints the URL). Stop it when done.
+- Each worktree's program runs as a forge app at `https://parental-guard-t<n>.phpforge.dev`, started when the worktree was made. It does not reload by itself: after changing code, run `.agflow/crew wt setup <n>` (it rebuilds and restarts the app; when the build fails the old one keeps serving and the error is printed).
+- If the page does not answer, read the app's log: `forge app logs <app>`, where `<app>` is the first part of the site's host (`.agflow/crew wt url <n>`).
 <!-- agflow:end -->
