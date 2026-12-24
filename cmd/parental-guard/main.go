@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/zelti/parental-guard/internal/adguard"
 	"github.com/zelti/parental-guard/internal/config"
 	"github.com/zelti/parental-guard/internal/store"
 	"github.com/zelti/parental-guard/internal/web"
@@ -64,7 +65,19 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	}
 	defer st.Close()
 
-	site, err := web.New(cfg, logger, st)
+	// El catálogo de servicios del asistente sale de AdGuard (solo lectura); sin ADGUARD_URL el paso 2 avisa.
+	var opts []web.Option
+	if cfg.AdGuardURL != "" {
+		client, err := adguard.New(cfg.AdGuardURL, cfg.AdGuardUser, cfg.AdGuardPassword)
+		if err != nil {
+			return err
+		}
+		opts = append(opts, web.WithCatalog(client))
+	} else {
+		logger.Warn("falta ADGUARD_URL: el asistente de reglas no podrá listar los servicios")
+	}
+
+	site, err := web.New(cfg, logger, st, opts...)
 	if err != nil {
 		return err
 	}

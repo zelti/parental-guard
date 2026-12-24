@@ -1,0 +1,48 @@
+{{define "content"}}
+{{with .Wizard}}
+<p><a href="{{if .RuleID}}/reglas/{{.RuleID}}{{else}}/{{end}}">← {{if .RuleID}}Regla{{else}}Reglas{{end}}</a></p>
+<h1>{{if .RuleID}}Paso {{.Step}} de 4{{else}}Nueva regla{{end}}</h1>
+{{if .Links}}
+<ol class="steps" aria-label="Pasos">
+{{range .Links}}  <li><a href="/reglas/{{$.Wizard.RuleID}}/paso/{{.N}}"{{if .Current}} aria-current="step"{{end}}>{{.N}}. {{.Title}}</a></li>
+{{end}}</ol>
+{{end}}
+<section class="card">
+{{if $.Error}}<p class="alert" role="alert">{{$.Error}}</p>{{end}}
+<form method="post" action="{{.Action}}" class="form">
+{{if eq .Step 1}}
+  <label for="nombre">Nombre de la regla</label>
+  <input id="nombre" name="nombre" value="{{.Name}}" maxlength="60" required autofocus>
+{{else if eq .Step 2}}
+  <fieldset>
+    <legend>Servicios que limita la regla</legend>
+    {{range .Services}}<label class="check"><input type="checkbox" name="servicio" value="{{.ID}}"{{if .Checked}} checked{{end}}> {{.Name}}</label>
+    {{end}}
+  </fieldset>
+{{else if eq .Step 3}}
+  <label for="equipos">Equipos <span class="hint">(una IP por línea, con etiqueta opcional: 192.168.1.20 Tablet)</span></label>
+  <textarea id="equipos" name="equipos" rows="5">{{.Devices}}</textarea>
+  <fieldset>
+    <legend>Cómo se cuenta el tiempo</legend>
+    <label class="check"><input type="radio" name="modo" value="shared"{{if not .PerDev}} checked{{end}}> Compartido: una sola bolsa para todos los equipos</label>
+    <label class="check"><input type="radio" name="modo" value="per_device"{{if .PerDev}} checked{{end}}> Por equipo: cada equipo tiene su propia bolsa</label>
+  </fieldset>
+{{else}}
+  <label for="limite">Límite diario (minutos)</label>
+  <input id="limite" name="limite" type="number" min="1" value="{{.Limit}}" required>
+  <label for="consultas">Mínimo de consultas por minuto</label>
+  <input id="consultas" name="consultas" type="number" min="1" value="{{.MinQ}}" required>
+  <label for="hueco">Hueco permitido (minutos)</label>
+  <input id="hueco" name="hueco" type="number" min="0" value="{{.Gap}}" required>
+  <fieldset>
+    <legend>Horarios permitidos <span class="hint">(franjas HH:MM-HH:MM separadas por comas; vacío = sin restricción)</span></legend>
+    {{range .Days}}<label for="{{.Field}}">{{.Name}}</label>
+    <input id="{{.Field}}" name="{{.Field}}" value="{{.Text}}" placeholder="15:00-18:00, 19:00-20:30">
+    {{end}}
+  </fieldset>
+{{end}}
+  <button type="submit" class="btn">{{if .Last}}Guardar{{else}}Guardar y seguir{{end}}</button>
+</form>
+</section>
+{{end}}
+{{end}}
