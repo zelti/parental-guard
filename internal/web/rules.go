@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -213,8 +214,18 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "home", http.StatusOK, data)
 }
 
-// handleRuleStatus activa o desactiva una regla. Solo guarda el estado: el bloqueo real en
-// AdGuard llega en otra fase.
+// syncBlocks aplica los cambios en AdGuard de forma best-effort: si falla se registra
+// y el siguiente tick del worker volverá a intentarlo.
+func (s *Server) syncBlocks(ctx context.Context) {
+	if s.enforcer == nil {
+		return
+	}
+	if err := s.enforcer.Sync(ctx, s.now()); err != nil {
+		s.logger.Warn("no se pudieron sincronizar los bloqueos en AdGuard; se reintentará en el siguiente tick", "error", err)
+	}
+}
+
+// handleRuleStatus activa o desactiva una regla y sincroniza los bloqueos en AdGuard.
 func (s *Server) handleRuleStatus(w http.ResponseWriter, r *http.Request) {
 	rule, ok := s.loadRule(w, r)
 	if !ok {
@@ -238,6 +249,7 @@ func (s *Server) handleRuleStatus(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	s.syncBlocks(r.Context())
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -302,6 +314,7 @@ func (s *Server) handleRuleAdjust(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	s.syncBlocks(ctx)
 	http.Redirect(w, r, "/reglas/"+strconv.FormatInt(rule.ID, 10), http.StatusSeeOther)
 }
 

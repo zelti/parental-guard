@@ -371,3 +371,41 @@ func TestWithIntervalIgnoresNonPositive(t *testing.T) {
 		t.Errorf("interval = %v, se esperaba el valor por defecto", tr.interval)
 	}
 }
+
+type spySyncer struct {
+	calls atomic.Int32
+}
+
+func (s *spySyncer) Sync(context.Context, time.Time) error {
+	s.calls.Add(1)
+	return nil
+}
+
+func TestRunCallsEnforcerEvenWhenTickFails(t *testing.T) {
+	src := &fakeSource{err: errors.New("fallo querylog")}
+	tr, st := newTestTracker(t, src)
+	spy := &spySyncer{}
+	tr.interval = 5 * time.Millisecond
+	tr.enforcer = spy
+	addRule(t, st, nil)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { tr.Run(ctx); close(done) }()
+
+	deadline := time.After(3 * time.Second)
+	for spy.calls.Load() == 0 {
+		select {
+		case <-deadline:
+			cancel()
+			t.Fatal("Run no llamó al enforcer tras fallar Tick")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Run no terminó al cancelar el contexto")
+	}
+}

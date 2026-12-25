@@ -72,23 +72,24 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	// El catálogo de servicios del asistente sale de AdGuard (solo lectura); sin ADGUARD_URL el paso 2 avisa.
+	// Con ADGUARD_URL se conectan el catálogo del asistente, el conteo de tiempo y el bloqueo de reglas.
 	var opts []web.Option
 	if cfg.AdGuardURL != "" {
 		client, err := adguard.New(cfg.AdGuardURL, cfg.AdGuardUser, cfg.AdGuardPassword)
 		if err != nil {
 			return err
 		}
-		opts = append(opts, web.WithCatalog(client))
+		enforcer := tracker.NewEnforcer(client, st, cfg.Location, logger)
+		opts = append(opts, web.WithCatalog(client), web.WithEnforcer(enforcer))
 
-		// Worker de conteo de tiempo: solo lee el querylog de AdGuard.
+		// Worker periódico: cuenta tiempo desde el querylog y sincroniza bloqueos en AdGuard.
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			tracker.New(client, st, cfg.Location, logger).Run(ctx)
+			tracker.New(client, st, cfg.Location, logger, tracker.WithEnforcer(enforcer)).Run(ctx)
 		}()
 	} else {
-		logger.Warn("falta ADGUARD_URL: el asistente no podrá listar los servicios y no se contará el tiempo de uso")
+		logger.Warn("falta ADGUARD_URL: el asistente no podrá listar los servicios, no se contará el tiempo de uso y no se aplicarán bloqueos")
 	}
 
 	site, err := web.New(cfg, logger, st, opts...)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -131,6 +132,76 @@ func TestRunGracefulShutdown(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	cancel()
 
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("run() devolvió error tras cancelación: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("run() tardó demasiado en detenerse tras cancelar el contexto")
+	}
+}
+
+func TestRunWithFakeAdGuard(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/control/querylog":
+			_, _ = io.WriteString(w, `{"oldest":"","data":[]}`)
+		case "/control/blocked_services/all":
+			_, _ = io.WriteString(w, `{"blocked_services":[]}`)
+		case "/control/filtering/status":
+			_, _ = io.WriteString(w, `{"enabled":true,"user_rules":[]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("net.Listen: %v", err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatalf("time.LoadLocation: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cfg := testConfig()
+	cfg.Location = loc
+	cfg.Port = addr
+	cfg.DBPath = filepath.Join(t.TempDir(), "test.db")
+	cfg.AdGuardURL = srv.URL
+
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	}()
+
+	client := &http.Client{Timeout: 200 * time.Millisecond}
+	deadline := time.Now().Add(2 * time.Second)
+	var healthy bool
+	for time.Now().Before(deadline) {
+		resp, err := client.Get("http://" + addr + "/healthz")
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				healthy = true
+				break
+			}
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if !healthy {
+		cancel()
+		t.Fatalf("el servidor no respondió 200 en /healthz en http://%s", addr)
+	}
+
+	cancel()
 	select {
 	case err := <-done:
 		if err != nil {
