@@ -52,10 +52,10 @@ type Tracker struct {
 	interval time.Duration
 	enforcer Syncer
 
-	matcher    matcher
-	catalogAt  time.Time
-	lastPurge  string
-	lastActive map[bucketKey]time.Time // último minuto activo por regla y bolsa; solo en memoria
+	matcher   matcher
+	catalogAt time.Time
+	lastPurge string
+	streaks   map[bucketKey]streak // racha en curso por regla y bolsa; solo en memoria
 }
 
 type bucketKey struct {
@@ -85,7 +85,7 @@ func WithEnforcer(e Syncer) Option {
 // New crea el worker. loc es la zona horaria que define el día de consumo.
 func New(src Source, st Store, loc *time.Location, logger *slog.Logger, opts ...Option) *Tracker {
 	t := &Tracker{src: src, st: st, loc: loc, logger: logger, interval: defaultInterval,
-		lastActive: map[bucketKey]time.Time{}}
+		streaks: map[bucketKey]streak{}}
 	for _, o := range opts {
 		o(t)
 	}
@@ -156,13 +156,13 @@ func (t *Tracker) Tick(ctx context.Context, now time.Time) error {
 
 	today := todayStart.Format("2006-01-02")
 	var deltas []store.UsageDelta
-	newLast := map[bucketKey]time.Time{}
+	newStreaks := map[bucketKey]streak{}
 	for _, r := range rules {
 		hits := t.hitsFor(r, entries)
 		for bucket, mins := range activeMinutes(hits, r.MinQueriesPerMin) {
 			k := bucketKey{r.ID, bucket}
-			byDate, last := accrue(t.lastActive[k], mins, r.MaxGapMinutes, t.loc)
-			newLast[k] = last
+			byDate, next := accrue(t.streaks[k], mins, r.MaxGapMinutes, t.loc)
+			newStreaks[k] = next
 			for date, n := range byDate {
 				if date < today {
 					continue
@@ -174,8 +174,8 @@ func (t *Tracker) Tick(ctx context.Context, now time.Time) error {
 	if err := t.st.ApplyUsage(ctx, deltas, store.QuerylogCursor{LastTimestamp: end}); err != nil {
 		return fmt.Errorf("guardando consumo: %w", err)
 	}
-	for k, v := range newLast {
-		t.lastActive[k] = v
+	for k, v := range newStreaks {
+		t.streaks[k] = v
 	}
 	return nil
 }
@@ -190,7 +190,7 @@ func (t *Tracker) purgeIfNewDay(ctx context.Context, now time.Time) error {
 		return fmt.Errorf("reiniciando el día: %w", err)
 	}
 	t.lastPurge = today
-	clear(t.lastActive)
+	clear(t.streaks)
 	return nil
 }
 
@@ -254,8 +254,19 @@ func (t *Tracker) readRange(ctx context.Context, start, end time.Time) ([]adguar
 	return out, nil
 }
 
+// backgroundNames son dominios que una pestaña o app abierta sin uso sigue consultando cada pocos minutos
+// (YouTube: log_event, generate_204, RotateCookies). No indican uso: viendo o navegando siempre aparecen
+// otros dominios del servicio (miniaturas, video, s.youtube.com…). Coincidencia exacta, sin subdominios.
+// Ver PLAN.md §3 y el análisis del querylog real del ticket #11.
+var backgroundNames = map[string]bool{
+	"youtube.com":          true,
+	"www.youtube.com":      true,
+	"m.youtube.com":        true,
+	"accounts.youtube.com": true,
+}
+
 // hitsFor convierte las entradas en consultas relevantes para la regla: solo servicios de la regla,
-// sin bloqueadas, y solo de sus equipos si los tiene.
+// sin bloqueadas, sin dominios de fondo y solo de sus equipos si los tiene.
 func (t *Tracker) hitsFor(r store.Rule, entries []adguard.QueryLogEntry) []hit {
 	services := map[string]bool{}
 	for _, s := range r.Services {
@@ -272,7 +283,11 @@ func (t *Tracker) hitsFor(r store.Rule, entries []adguard.QueryLogEntry) []hit {
 		if e.Filtered() {
 			continue
 		}
-		svcs := t.matcher.Match(e.Question.Name)
+		name := normalizeName(e.Question.Name)
+		if backgroundNames[name] {
+			continue
+		}
+		svcs := t.matcher.Match(name)
 		if len(svcs) == 0 {
 			continue
 		}
@@ -290,7 +305,7 @@ func (t *Tracker) hitsFor(r store.Rule, entries []adguard.QueryLogEntry) []hit {
 		minute := e.Time.UTC().Truncate(time.Minute)
 		for _, svc := range svcs {
 			if services[svc] {
-				hits = append(hits, hit{bucket: bucket, service: svc, minute: minute})
+				hits = append(hits, hit{bucket: bucket, service: svc, name: name, minute: minute})
 			}
 		}
 	}

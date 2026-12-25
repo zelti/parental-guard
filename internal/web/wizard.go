@@ -371,7 +371,7 @@ func (s *Server) saveLimits(r *http.Request, rule store.Rule, v *wizardView) err
 	}
 	minQ, err := strconv.Atoi(v.MinQ)
 	if err != nil || minQ < 1 {
-		return invalid("El mínimo de consultas por minuto debe ser al menos 1.")
+		return invalid("El mínimo de dominios distintos por minuto debe ser al menos 1.")
 	}
 	gap, err := strconv.Atoi(v.Gap)
 	if err != nil || gap < 0 {

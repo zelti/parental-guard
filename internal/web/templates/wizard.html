@@ -30,9 +30,9 @@
 {{else}}
   <label for="limite">Límite diario (minutos)</label>
   <input id="limite" name="limite" type="number" min="1" value="{{.Limit}}" required>
-  <label for="consultas">Mínimo de consultas por minuto</label>
+  <label for="consultas">Mínimo de dominios distintos por minuto <span class="hint">(repetir el mismo dominio cuenta una vez; recomendado: 1)</span></label>
   <input id="consultas" name="consultas" type="number" min="1" value="{{.MinQ}}" required>
-  <label for="hueco">Hueco permitido (minutos)</label>
+  <label for="hueco">Hueco permitido (minutos) <span class="hint">(recomendado: 5; un minuto suelto sin otro a esta distancia no cuenta)</span></label>
   <input id="hueco" name="hueco" type="number" min="0" value="{{.Gap}}" required>
   <fieldset>
     <legend>Horarios permitidos <span class="hint">(franjas HH:MM-HH:MM separadas por comas; vacío = sin restricción)</span></legend>
