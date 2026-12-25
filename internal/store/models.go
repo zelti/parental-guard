@@ -45,10 +45,12 @@ func (m CountMode) Valid() bool {
 }
 
 const (
-	// DefaultMinQueriesPerMin es el mínimo de consultas por minuto para considerar activo un minuto.
-	DefaultMinQueriesPerMin = 2
-	// DefaultMaxGapMinutes es el máximo de minutos de hueco permitidos entre minutos activos.
-	DefaultMaxGapMinutes = 3
+	// DefaultMinQueriesPerMin es el mínimo de dominios distintos de un servicio consultados en un minuto
+	// para considerarlo activo (las consultas repetidas a un mismo dominio cuentan una vez).
+	DefaultMinQueriesPerMin = 1
+	// DefaultMaxGapMinutes es el máximo de minutos de hueco permitidos entre minutos activos. Las TVs
+	// reproduciendo solo consultan un dominio cada ~5 minutos (PLAN.md §3).
+	DefaultMaxGapMinutes = 5
 	// SharedDeviceIP es la clave de equipo usada en daily_usage y daily_adjustments para reglas compartidas.
 	SharedDeviceIP = ""
 )

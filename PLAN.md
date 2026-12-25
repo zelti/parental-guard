@@ -88,10 +88,24 @@ Propuesta (configurable por regla):
 - Opcional: bajar `cache_ttl_max` en AdGuard para que los clientes consulten más seguido.
 
 Decisiones de implementación del worker (`internal/tracker`, ticket #7):
-- **Umbral por servicio:** un minuto es activo si *algún* servicio de la regla tiene ≥ *X* consultas en ese minuto; dos apps con una consulta cada una no suman. Varios servicios activos en el mismo minuto cuentan una vez.
+- **Umbral por servicio:** un minuto es activo si *algún* servicio de la regla tiene consultas a ≥ *X* **dominios distintos** en ese minuto; dos apps con una consulta cada una no suman. Varios servicios activos en el mismo minuto cuentan una vez.
+- **Conteo ajustado con el querylog real (ticket #11):** analizando ~110.000 consultas reales se vio que (1) cada resolución
+  manda 1, 2 o 4 consultas según el equipo (A, AAAA, HTTPS…), así que contar consultas crudas depende del aparato; (2) una
+  pestaña de YouTube abierta sin reproducir resuelve `www.youtube.com` cada ~5 min y `accounts.youtube.com` cada ~10
+  (`log_event`, `generate_204`, `RotateCookies`) y con el conteo viejo sumaba todo el tiempo; (3) una TV reproduciendo
+  solo hace un ping a `s.youtube.com` cada ~5 min, y el conteo viejo le contaba menos de la mitad. Reglas actuales:
+  - Las consultas repetidas a un mismo dominio en un minuto cuentan una vez (*X* = dominios distintos; columna
+    `min_queries_per_min` sin migración). Por defecto *X* = 1 y hueco *N* = 5.
+  - **Dominios de fondo** que nunca cuentan: `youtube.com`, `www.youtube.com`, `m.youtube.com`, `accounts.youtube.com`
+    (coincidencia exacta). Viendo o navegando siempre aparecen otros dominios (miniaturas, video, `s.youtube.com`).
+  - **Un minuto activo aislado no cuenta:** el primero de una racha queda pendiente y se suma, con el hueco, al llegar
+    el segundo a ≤ *N* minutos. Filtra consultas sueltas de apps (p. ej. una miniatura cada varias horas).
+  - Resultado sobre los datos reales (uso real conocido → contado): Chromebook con pestaña parada ~10–13 → 13 (antes 32);
+    TV ~310 → 291 (antes 143); TV ~80 → 92 (antes 12). Las reglas creadas antes conservan sus valores (2 y 3): conviene
+    editarlas en el asistente.
 - **Equipos:** si la regla tiene equipos, solo cuentan esas IPs; si no tiene ninguno, cuentan todos los clientes. En modo `per_device` la bolsa es la IP del cliente.
 - **Cursor en frontera de minuto:** cada tick (30 s) procesa solo minutos completos (con 5 s de gracia) y guarda como cursor el inicio del primer minuto sin procesar; el minuto en curso se relee en el tick siguiente. Sin cursor se parte desde las 00:00 de hoy. Consumo y cursor se guardan en una transacción.
-- **Huecos:** un hueco de 1 a *N* minutos entre dos minutos activos del mismo día se suma al llegar el siguiente minuto activo. El hueco final no cuenta y no se rellena entre días. El último minuto activo se guarda en memoria: tras un reinicio se puede perder como mucho un hueco.
+- **Huecos:** un hueco de 0 a *N* minutos entre dos minutos activos del mismo día se suma al llegar el siguiente minuto activo. El hueco final no cuenta y no se rellena entre días. La racha (último minuto activo y si está pendiente) se guarda en memoria: tras un reinicio se puede perder como mucho un hueco y un minuto.
 - **Medianoche:** el primer tick y cada cambio de fecha (zona horaria configurada) purgan consumos y ajustes de días anteriores.
 
 ## 4. Modelo: la "Regla"

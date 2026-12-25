@@ -44,7 +44,7 @@ func serviceDomain(rule string) (string, bool) {
 // si uno tiene un subdominio de otro). Sube por las etiquetas del dominio (a.b.youtube.com →
 // b.youtube.com → youtube.com), sin distinguir mayúsculas ni punto final.
 func (m matcher) Match(name string) []string {
-	name = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ".")
+	name = normalizeName(name)
 	var out []string
 	for name != "" {
 		for _, id := range m.domains[name] {
@@ -59,4 +59,9 @@ func (m matcher) Match(name string) []string {
 		name = name[i+1:]
 	}
 	return out
+}
+
+// normalizeName deja un nombre consultado en su forma canónica: sin espacios, en minúsculas y sin punto final.
+func normalizeName(name string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ".")
 }

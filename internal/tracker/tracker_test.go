@@ -3,6 +3,7 @@ package tracker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"sort"
@@ -53,7 +54,7 @@ func (f *fakeSource) QueryLog(_ context.Context, p adguard.QueryLogParams) (adgu
 
 func (f *fakeSource) BlockedServicesAll(context.Context) ([]adguard.Service, error) {
 	return []adguard.Service{
-		{ID: "youtube", Rules: []string{"||youtube.com^"}},
+		{ID: "youtube", Rules: []string{"||youtube.com^", "||ytimg.com^"}},
 		{ID: "tiktok", Rules: []string{"||tiktok.com^"}},
 	}, nil
 }
@@ -83,14 +84,29 @@ func addRule(t *testing.T, st *store.Store, mut func(*store.Rule)) store.Rule {
 	return created
 }
 
-// q genera n consultas del cliente a name dentro del minuto h:m.
+// q genera n consultas del cliente dentro del minuto h:m a n dominios distintos: name y subdominios
+// suyos (s1.name, s2.name…), porque el umbral cuenta dominios distintos.
 func q(client, name string, h, m, n int) []adguard.QueryLogEntry {
 	var out []adguard.QueryLogEntry
 	for i := 0; i < n; i++ {
+		qname := name
+		if i > 0 {
+			qname = fmt.Sprintf("s%d.%s", i, name)
+		}
 		out = append(out, adguard.QueryLogEntry{
 			Time: at(h, m).Add(time.Duration(i) * time.Second), Client: client,
-			Question: adguard.Question{Name: name}, Reason: "NotFilteredNotFound",
+			Question: adguard.Question{Name: qname}, Reason: "NotFilteredNotFound",
 		})
+	}
+	return out
+}
+
+// lookup simula una resolución de name: una consulta por tipo (A, AAAA, HTTPS) en el mismo segundo.
+func lookup(client, name string, t time.Time) []adguard.QueryLogEntry {
+	var out []adguard.QueryLogEntry
+	for _, typ := range []string{"A", "AAAA", "HTTPS"} {
+		out = append(out, adguard.QueryLogEntry{Time: t, Client: client,
+			Question: adguard.Question{Name: name, Type: typ}, Reason: "NotFilteredNotFound"})
 	}
 	return out
 }
@@ -107,58 +123,64 @@ func used(t *testing.T, st *store.Store, ruleID int64, ip string) int {
 func TestTickSharedAndPerDevice(t *testing.T) {
 	ctx := context.Background()
 	src := &fakeSource{}
-	src.entries = append(src.entries, q("192.168.1.10", "www.youtube.com", 10, 0, 2)...)
-	src.entries = append(src.entries, q("192.168.1.11", "www.youtube.com", 10, 1, 3)...)
-	src.entries = append(src.entries, q("192.168.1.11", "www.youtube.com", 10, 3, 1)...) // ruido: bajo el umbral
+	src.entries = append(src.entries, q("192.168.1.10", "i.ytimg.com", 10, 0, 2)...)
+	src.entries = append(src.entries, q("192.168.1.10", "i.ytimg.com", 10, 1, 2)...)
+	src.entries = append(src.entries, q("192.168.1.11", "i.ytimg.com", 10, 1, 3)...)
+	src.entries = append(src.entries, q("192.168.1.11", "i.ytimg.com", 10, 2, 3)...)
+	src.entries = append(src.entries, q("192.168.1.11", "i.ytimg.com", 10, 4, 1)...) // ruido: bajo el umbral
 	tr, st := newTestTracker(t, src)
-	shared := addRule(t, st, nil)
-	per := addRule(t, st, func(r *store.Rule) { r.Name = "por equipo"; r.CountMode = store.CountModePerDevice })
+	strict := func(r *store.Rule) { r.MinQueriesPerMin = 2; r.MaxGapMinutes = 3 }
+	shared := addRule(t, st, strict)
+	per := addRule(t, st, func(r *store.Rule) { strict(r); r.Name = "por equipo"; r.CountMode = store.CountModePerDevice })
 
 	if err := tr.Tick(ctx, at(10, 10)); err != nil {
 		t.Fatal(err)
 	}
-	if got := used(t, st, shared.ID, ""); got != 2 {
-		t.Errorf("compartida = %d, se esperaba 2", got)
+	if got := used(t, st, shared.ID, ""); got != 3 {
+		t.Errorf("compartida = %d, se esperaba 3", got)
 	}
-	if got := used(t, st, per.ID, "192.168.1.10"); got != 1 {
-		t.Errorf(".10 = %d, se esperaba 1", got)
+	if got := used(t, st, per.ID, "192.168.1.10"); got != 2 {
+		t.Errorf(".10 = %d, se esperaba 2", got)
 	}
-	if got := used(t, st, per.ID, "192.168.1.11"); got != 1 {
-		t.Errorf(".11 = %d, se esperaba 1", got)
+	if got := used(t, st, per.ID, "192.168.1.11"); got != 2 {
+		t.Errorf(".11 = %d, se esperaba 2", got)
 	}
 }
 
 func TestTickDevicesFilter(t *testing.T) {
 	src := &fakeSource{}
-	src.entries = append(src.entries, q("192.168.1.10", "youtube.com", 10, 0, 2)...)
-	src.entries = append(src.entries, q("192.168.1.99", "youtube.com", 10, 1, 2)...)
+	src.entries = append(src.entries, q("192.168.1.10", "i.ytimg.com", 10, 0, 1)...)
+	src.entries = append(src.entries, q("192.168.1.10", "i.ytimg.com", 10, 2, 1)...)
+	src.entries = append(src.entries, q("192.168.1.99", "i.ytimg.com", 10, 10, 1)...)
+	src.entries = append(src.entries, q("192.168.1.99", "i.ytimg.com", 10, 11, 1)...)
 	tr, st := newTestTracker(t, src)
 	r := addRule(t, st, func(r *store.Rule) { r.Devices = []store.RuleDevice{{DeviceIP: "192.168.1.10"}} })
-	if err := tr.Tick(context.Background(), at(10, 10)); err != nil {
+	if err := tr.Tick(context.Background(), at(10, 20)); err != nil {
 		t.Fatal(err)
 	}
-	if got := used(t, st, r.ID, ""); got != 1 {
-		t.Errorf("uso = %d, se esperaba 1", got)
+	if got := used(t, st, r.ID, ""); got != 3 {
+		t.Errorf("uso = %d, se esperaba 3", got)
 	}
 }
 
 func TestTickIgnoresFilteredOtherServicesAndInactiveRules(t *testing.T) {
 	src := &fakeSource{}
-	blocked := q("192.168.1.10", "youtube.com", 10, 0, 3)
+	blocked := q("192.168.1.10", "i.ytimg.com", 10, 0, 3)
 	for i := range blocked {
 		blocked[i].Reason = "FilteredBlackList"
 	}
 	src.entries = append(src.entries, blocked...)
 	src.entries = append(src.entries, q("192.168.1.10", "tiktok.com", 10, 1, 3)...)
-	src.entries = append(src.entries, q("192.168.1.10", "youtube.com", 10, 2, 3)...)
+	src.entries = append(src.entries, q("192.168.1.10", "i.ytimg.com", 10, 2, 3)...)
+	src.entries = append(src.entries, q("192.168.1.10", "i.ytimg.com", 10, 3, 3)...)
 	tr, st := newTestTracker(t, src)
 	active := addRule(t, st, nil)
 	draft := addRule(t, st, func(r *store.Rule) { r.Name = "borrador"; r.Status = store.RuleStatusDraft })
 	if err := tr.Tick(context.Background(), at(10, 10)); err != nil {
 		t.Fatal(err)
 	}
-	if got := used(t, st, active.ID, ""); got != 1 {
-		t.Errorf("activa = %d, se esperaba 1", got)
+	if got := used(t, st, active.ID, ""); got != 2 {
+		t.Errorf("activa = %d, se esperaba 2", got)
 	}
 	if got := used(t, st, draft.ID, ""); got != 0 {
 		t.Errorf("borrador = %d, se esperaba 0", got)
@@ -168,17 +190,18 @@ func TestTickIgnoresFilteredOtherServicesAndInactiveRules(t *testing.T) {
 func TestTickCursorNoDuplicatesAndCurrentMinute(t *testing.T) {
 	ctx := context.Background()
 	src := &fakeSource{}
-	src.entries = append(src.entries, q("192.168.1.10", "youtube.com", 10, 0, 2)...)
-	src.entries = append(src.entries, q("192.168.1.10", "youtube.com", 10, 4, 2)...)
+	src.entries = append(src.entries, q("192.168.1.10", "i.ytimg.com", 10, 0, 2)...)
+	src.entries = append(src.entries, q("192.168.1.10", "i.ytimg.com", 10, 1, 2)...)
+	src.entries = append(src.entries, q("192.168.1.10", "i.ytimg.com", 10, 4, 2)...)
 	tr, st := newTestTracker(t, src)
 	r := addRule(t, st, nil)
 
-	// A las 10:04:20 el minuto 10:04 sigue en curso (y 10:01 a 10:03 son un hueco abierto: se cierra luego).
+	// A las 10:04:20 el minuto 10:04 sigue en curso (y 10:02 a 10:03 son un hueco abierto: se cierra luego).
 	if err := tr.Tick(ctx, at(10, 4).Add(20*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if got := used(t, st, r.ID, ""); got != 1 {
-		t.Fatalf("tras el primer tick = %d, se esperaba 1", got)
+	if got := used(t, st, r.ID, ""); got != 2 {
+		t.Fatalf("tras el primer tick = %d, se esperaba 2", got)
 	}
 	cur, _ := st.GetQuerylogCursor(ctx)
 	if !cur.LastTimestamp.Equal(at(10, 4)) {
@@ -188,10 +211,10 @@ func TestTickCursorNoDuplicatesAndCurrentMinute(t *testing.T) {
 	if err := tr.Tick(ctx, at(10, 4).Add(40*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if got := used(t, st, r.ID, ""); got != 1 {
-		t.Errorf("tras repetir = %d, se esperaba 1", got)
+	if got := used(t, st, r.ID, ""); got != 2 {
+		t.Errorf("tras repetir = %d, se esperaba 2", got)
 	}
-	// Al completarse 10:04 se cuenta, más el hueco de 3 minutos (10:01 a 10:03).
+	// Al completarse 10:04 se cuenta, más el hueco de 2 minutos (10:02 a 10:03).
 	if err := tr.Tick(ctx, at(10, 7)); err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +259,7 @@ func TestTickNewDayPurgesPreviousDay(t *testing.T) {
 func TestTickPaginates(t *testing.T) {
 	src := &fakeSource{pageCap: 2}
 	for m := 0; m < 4; m++ {
-		src.entries = append(src.entries, q("192.168.1.10", "youtube.com", 10, m, 3)...)
+		src.entries = append(src.entries, q("192.168.1.10", "i.ytimg.com", 10, m, 3)...)
 	}
 	tr, st := newTestTracker(t, src)
 	r := addRule(t, st, nil)
@@ -254,20 +277,23 @@ func TestTickPaginates(t *testing.T) {
 // Entradas con *Location distintos (como las que decodifica el cliente de AdGuard) cuentan igual.
 func TestTickDistinctLocationPointers(t *testing.T) {
 	src := &fakeSource{}
-	for i := 0; i < 2; i++ {
-		src.entries = append(src.entries, adguard.QueryLogEntry{
-			Time:     time.Date(2026, 3, 10, 10, 0, 5*i, 0, time.FixedZone("", -3*3600)),
-			Client:   "192.168.1.10",
-			Question: adguard.Question{Name: "youtube.com"},
-		})
+	for m := 0; m < 2; m++ {
+		for i := 0; i < 2; i++ {
+			src.entries = append(src.entries, adguard.QueryLogEntry{
+				Time:     time.Date(2026, 3, 10, 10, m, 5*i, 0, time.FixedZone("", -3*3600)),
+				Client:   "192.168.1.10",
+				Question: adguard.Question{Name: fmt.Sprintf("s%d.youtube.com", i)},
+			})
+		}
 	}
 	tr, st := newTestTracker(t, src)
-	r := addRule(t, st, nil)
+	// Con umbral 2, si el minuto se partiera por el *Location ningún trozo llegaría a 2 dominios.
+	r := addRule(t, st, func(r *store.Rule) { r.MinQueriesPerMin = 2 })
 	if err := tr.Tick(context.Background(), at(10, 10)); err != nil {
 		t.Fatal(err)
 	}
-	if got := used(t, st, r.ID, ""); got != 1 {
-		t.Errorf("uso = %d, se esperaba 1", got)
+	if got := used(t, st, r.ID, ""); got != 2 {
+		t.Errorf("uso = %d, se esperaba 2", got)
 	}
 }
 
@@ -275,11 +301,14 @@ func TestTickMidnightCrossing(t *testing.T) {
 	ctx := context.Background()
 	day2 := func(h, m int) time.Time { return time.Date(2026, 3, 11, h, m, 0, 0, santiago) }
 	src := &fakeSource{}
-	src.entries = append(src.entries, q("192.168.1.10", "youtube.com", 23, 58, 2)...)
-	src.entries = append(src.entries, q("192.168.1.10", "youtube.com", 23, 59, 2)...)
-	for i := 0; i < 2; i++ {
-		src.entries = append(src.entries, adguard.QueryLogEntry{Time: day2(0, 0).Add(time.Duration(i) * time.Second),
-			Client: "192.168.1.10", Question: adguard.Question{Name: "youtube.com"}})
+	src.entries = append(src.entries, q("192.168.1.10", "i.ytimg.com", 23, 57, 2)...)
+	src.entries = append(src.entries, q("192.168.1.10", "i.ytimg.com", 23, 58, 2)...)
+	src.entries = append(src.entries, q("192.168.1.10", "i.ytimg.com", 23, 59, 2)...)
+	for m := 0; m < 2; m++ {
+		for i := 0; i < 2; i++ {
+			src.entries = append(src.entries, adguard.QueryLogEntry{Time: day2(0, m).Add(time.Duration(i) * time.Second),
+				Client: "192.168.1.10", Question: adguard.Question{Name: fmt.Sprintf("s%d.youtube.com", i)}})
+		}
 	}
 	tr, st := newTestTracker(t, src)
 	r := addRule(t, st, nil)
@@ -297,29 +326,54 @@ func TestTickMidnightCrossing(t *testing.T) {
 	if err := tr.Tick(ctx, at(23, 59).Add(30*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if got := used(t, st, r.ID, ""); got != 8 {
-		t.Fatalf("a las 23:59:30 el uso = %d, se esperaba 8", got)
+	if got := used(t, st, r.ID, ""); got != 9 {
+		t.Fatalf("a las 23:59:30 el uso = %d, se esperaba 9", got)
 	}
-	// Ya es el día siguiente: se purga ayer y el minuto de ayer no se vuelve a insertar.
+	// Ya es el día siguiente: se purga ayer, el minuto de ayer no se vuelve a insertar y la racha no se une.
 	if err := tr.Tick(ctx, day2(0, 0).Add(10*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if got := used(t, st, r.ID, ""); got != 0 {
 		t.Errorf("uso del día anterior = %d, se esperaba 0", got)
 	}
-	if err := tr.Tick(ctx, day2(0, 2)); err != nil {
+	if err := tr.Tick(ctx, day2(0, 3)); err != nil {
 		t.Fatal(err)
 	}
 	u, _ := st.GetDailyUsage(ctx, r.ID, "2026-03-11", "")
-	if u.UsedMinutes != 1 {
-		t.Errorf("uso del día nuevo = %d, se esperaba 1", u.UsedMinutes)
+	if u.UsedMinutes != 2 {
+		t.Errorf("uso del día nuevo = %d, se esperaba 2", u.UsedMinutes)
+	}
+}
+
+// Reproduce lo visto en el querylog real (ticket #11). Una pestaña de YouTube abierta sin reproducir
+// resuelve www.youtube.com cada pocos minutos (log_event, generate_204) y accounts.youtube.com
+// (RotateCookies): no debe consumir tiempo. Una consulta suelta de una app (miniatura) tampoco. Una TV
+// reproduciendo solo hace un ping a s.youtube.com cada ~5 minutos: sí cuenta todo el tramo.
+func TestTickIdleTabAndPlayback(t *testing.T) {
+	src := &fakeSource{}
+	for m := 0; m < 20; m += 2 {
+		src.entries = append(src.entries, lookup("192.168.1.10", "www.youtube.com", at(10, m).Add(15*time.Second))...)
+	}
+	src.entries = append(src.entries, lookup("192.168.1.10", "Accounts.YouTube.com.", at(10, 7))...)
+	src.entries = append(src.entries, lookup("192.168.1.10", "i.ytimg.com", at(10, 21))...)
+	for _, m := range []int{30, 35, 40} {
+		src.entries = append(src.entries, lookup("192.168.1.10", "s.youtube.com", at(10, m))...)
+	}
+	tr, st := newTestTracker(t, src)
+	r := addRule(t, st, nil) // valores por defecto: 1 dominio por minuto y hueco de 5
+	if err := tr.Tick(context.Background(), at(10, 50)); err != nil {
+		t.Fatal(err)
+	}
+	if got := used(t, st, r.ID, ""); got != 11 {
+		t.Errorf("uso = %d, se esperaba 11 (solo 10:30 a 10:40)", got)
 	}
 }
 
 func TestTickWithoutActiveRulesAdvancesCursor(t *testing.T) {
 	ctx := context.Background()
 	src := &fakeSource{}
-	src.entries = append(src.entries, q("192.168.1.10", "youtube.com", 10, 0, 3)...)
+	src.entries = append(src.entries, q("192.168.1.10", "i.ytimg.com", 10, 0, 3)...)
+	src.entries = append(src.entries, q("192.168.1.10", "i.ytimg.com", 10, 1, 3)...)
 	tr, st := newTestTracker(t, src)
 	r := addRule(t, st, func(r *store.Rule) { r.Status = store.RuleStatusDisabled })
 	if err := tr.Tick(ctx, at(18, 0)); err != nil {
