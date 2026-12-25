@@ -1,6 +1,5 @@
-// Package tracker cuenta el tiempo de uso de cada regla leyendo el querylog de AdGuard Home.
-//
-// Solo lee de AdGuard (QueryLog y BlockedServicesAll); el bloqueo es otra fase.
+// Package tracker cuenta el tiempo de uso de cada regla leyendo el querylog de AdGuard Home
+// y sincroniza de forma idempotente el bloque de reglas de bloqueo cuando se configura un Enforcer.
 package tracker
 
 import (
@@ -39,6 +38,11 @@ type Store interface {
 	PurgeDailyBefore(ctx context.Context, usageDate string) error
 }
 
+// Syncer aplica en AdGuard el estado actual de bloqueo. Lo implementa *Enforcer.
+type Syncer interface {
+	Sync(ctx context.Context, now time.Time) error
+}
+
 // Tracker es el worker de conteo de tiempo.
 type Tracker struct {
 	src      Source
@@ -46,6 +50,7 @@ type Tracker struct {
 	loc      *time.Location
 	logger   *slog.Logger
 	interval time.Duration
+	enforcer Syncer
 
 	matcher    matcher
 	catalogAt  time.Time
@@ -70,6 +75,13 @@ func WithInterval(d time.Duration) Option {
 	}
 }
 
+// WithEnforcer conecta la sincronización de bloqueos tras cada tick de Run.
+func WithEnforcer(e Syncer) Option {
+	return func(t *Tracker) {
+		t.enforcer = e
+	}
+}
+
 // New crea el worker. loc es la zona horaria que define el día de consumo.
 func New(src Source, st Store, loc *time.Location, logger *slog.Logger, opts ...Option) *Tracker {
 	t := &Tracker{src: src, st: st, loc: loc, logger: logger, interval: defaultInterval,
@@ -88,6 +100,11 @@ func (t *Tracker) Run(ctx context.Context) {
 	for {
 		if err := t.Tick(ctx, time.Now()); err != nil && ctx.Err() == nil {
 			t.logger.Error("error en el conteo de tiempo", "error", err)
+		}
+		if t.enforcer != nil && ctx.Err() == nil {
+			if err := t.enforcer.Sync(ctx, time.Now()); err != nil && ctx.Err() == nil {
+				t.logger.Error("error sincronizando bloqueos en AdGuard", "error", err)
+			}
 		}
 		select {
 		case <-ctx.Done():

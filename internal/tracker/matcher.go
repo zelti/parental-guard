@@ -16,18 +16,28 @@ func newMatcher(services map[string][]string) matcher {
 	m := matcher{domains: map[string][]string{}}
 	for id, rules := range services {
 		for _, r := range rules {
-			r = strings.TrimSpace(r)
-			if !strings.HasPrefix(r, "||") || !strings.HasSuffix(r, "^") {
-				continue
-			}
-			d := strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(r, "||"), "^"))
-			if d == "" || strings.ContainsAny(d, "/*$|^@") {
+			d, ok := serviceDomain(r)
+			if !ok {
 				continue
 			}
 			m.domains[d] = append(m.domains[d], id)
 		}
 	}
 	return m
+}
+
+// serviceDomain extrae el dominio de una regla simple de catálogo (`||dominio^`).
+// Ignora excepciones (`@@`), modificadores, rutas, comodines, expresiones regulares y comentarios.
+func serviceDomain(rule string) (string, bool) {
+	r := strings.TrimSpace(rule)
+	if !strings.HasPrefix(r, "||") || !strings.HasSuffix(r, "^") {
+		return "", false
+	}
+	d := strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(r, "||"), "^"))
+	if d == "" || strings.ContainsAny(d, "/*$|^@") {
+		return "", false
+	}
+	return d, true
 }
 
 // Match devuelve los servicios a los que pertenece name (puede ser más de uno si comparten dominio o

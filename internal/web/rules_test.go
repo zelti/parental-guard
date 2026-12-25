@@ -2,12 +2,14 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zelti/parental-guard/internal/store"
 )
@@ -236,3 +238,60 @@ func TestRuleNotFound(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+type fakeEnforcer struct {
+	calls   int
+	lastNow time.Time
+	err     error
+}
+
+func (f *fakeEnforcer) Sync(_ context.Context, now time.Time) error {
+	f.calls++
+	f.lastNow = now
+	return f.err
+}
+
+func TestRuleHandlersTriggerEnforcer(t *testing.T) {
+	enf := &fakeEnforcer{}
+	h, st, clock := newTestEnv(t, WithEnforcer(enf))
+	c := login(t, h)
+	rule := mustRule(t, st, sharedRule("YouTube", store.RuleStatusActive))
+	statusPath := "/reglas/" + itoa(rule.ID) + "/estado"
+	adjustPath := "/reglas/" + itoa(rule.ID) + "/ajustes"
+	detailPath := "/reglas/" + itoa(rule.ID)
+
+	// Cambio de estado válido llama una vez con el reloj del servidor.
+	assertRedirect(t, postForm(h, c, statusPath, url.Values{"estado": {"disabled"}}), "/")
+	if enf.calls != 1 || !enf.lastNow.Equal(clock.Now()) {
+		t.Fatalf("tras cambiar estado: calls=%d lastNow=%v", enf.calls, enf.lastNow)
+	}
+
+	// Peticiones inválidas o sobre borrador no llaman al enforcer.
+	if res := postForm(h, c, statusPath, url.Values{"estado": {"draft"}}); res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("estado inválido: código = %d, esperaba 400", res.StatusCode)
+	}
+	draft := mustRule(t, st, store.NewRule("Borrador"))
+	if res := postForm(h, c, "/reglas/"+itoa(draft.ID)+"/estado", url.Values{"estado": {"active"}}); res.StatusCode != http.StatusConflict {
+		t.Fatalf("borrador: código = %d, esperaba 409", res.StatusCode)
+	}
+	if enf.calls != 1 {
+		t.Fatalf("peticiones rechazadas no deben llamar al enforcer: calls=%d", enf.calls)
+	}
+
+	// Ajustes válidos llaman una vez cada uno.
+	for i, accion := range []string{"bloquear", "mas15", "quitar"} {
+		clock.Advance(time.Minute)
+		assertRedirect(t, postForm(h, c, adjustPath, url.Values{"accion": {accion}}), detailPath)
+		if want := 2 + i; enf.calls != want || !enf.lastNow.Equal(clock.Now()) {
+			t.Fatalf("tras %s: calls=%d (esperaba %d) lastNow=%v", accion, enf.calls, want, enf.lastNow)
+		}
+	}
+
+	// Un fallo del enforcer no rompe la respuesta ni revierte el cambio en SQLite.
+	enf.err = errors.New("adguard caído")
+	assertRedirect(t, postForm(h, c, adjustPath, url.Values{"accion": {"bloquear"}}), detailPath)
+	adj, err := st.GetDailyAdjustment(context.Background(), rule.ID, testDate, "")
+	if err != nil || !adj.BlockedNow {
+		t.Fatalf("el ajuste debe quedar guardado aunque falle AdGuard: adj=%+v err=%v", adj, err)
+	}
+}

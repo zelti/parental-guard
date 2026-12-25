@@ -1,8 +1,8 @@
 // Package adguard es un cliente mínimo de la API REST de AdGuard Home.
 //
 // Solo cubre lo que usa Parental Guard: leer el querylog, el catálogo de servicios bloqueables
-// y las reglas personalizadas. SetRules es la única operación que escribe y reemplaza la lista
-// completa de reglas; por ahora nada del programa la invoca.
+// y las reglas personalizadas. SetRules reemplaza la lista completa de reglas; SyncBlock la usa
+// para actualizar únicamente el bloque delimitado de Parental Guard.
 package adguard
 
 import (

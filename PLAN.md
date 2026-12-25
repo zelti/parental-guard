@@ -34,9 +34,25 @@ LazyVim ya tiene los extras `lang.go` y `dap.core`. Las herramientas (`gopls`, `
   - `GET /control/blocked_services/all` → catálogo de servicios con sus dominios/reglas.
   - `GET /control/filtering/status` → reglas personalizadas actuales (`user_rules`).
   - `POST /control/filtering/set_rules` → escribir reglas personalizadas.
-- **Bloqueo:** reglas `||youtube.com^$client=IP1|IP2` dentro de un bloque delimitado
-  `! parental-guard:begin` … `! parental-guard:end` para no tocar las reglas del usuario
-  (`set_rules` reemplaza la lista completa → leer, modificar solo nuestro bloque, escribir).
+- **Bloqueo:** reglas `||dominio^$client=IP1|IP2` (o `||dominio^` sin modificador en modo compartido sin equipos)
+  dentro de un bloque delimitado `! parental-guard:begin` … `! parental-guard:end` para no tocar las reglas del
+  usuario (`set_rules` reemplaza la lista completa → leer, modificar solo nuestro bloque, escribir).
+  Decisiones de implementación (ticket #8):
+  - Solo se usan reglas simples `||dominio^` del catálogo de AdGuard; las líneas se consolidan, deduplican por
+    dominio y ordenan entre todas las reglas activas para garantizar idempotencia.
+  - Una regla `active` bloquea cuando `BlockedNow` está puesto, cuando el consumo es `>= EffectiveLimit(DailyLimitMinutes)`
+    o cuando estamos fuera de horario. En modo `per_device` con bolsa agotada se bloquea solo esa IP; en modo
+    compartido o fuera de horario se bloquean todos los equipos de la regla (o todos si no define equipos).
+  - Horario por día de la semana (zona horaria configurada): si hoy tiene franjas se permite solo cuando
+    `Start <= minuto < End`; si hoy no tiene franjas no hay restricción horaria ese día.
+  - Gestión del bloque: se añade al final si no existía (las excepciones `@@` del usuario se conservan intactas y
+    pueden interactuar según el orden de AdGuard), se reemplaza en su sitio si existía, se elimina entero cuando
+    queda vacío y no se llama a `set_rules` si no hubo cambios. Ante marcadores incompletos, duplicados o en desorden
+    se aborta sin escribir. Existe una ventana residual de milisegundos inherente a `set_rules` si el usuario edita
+    sus reglas manualmente entre nuestra lectura y escritura.
+  - El `Enforcer` serializa las sincronizaciones con un mutex; el worker la ejecuta tras cada tick (incluso si el
+    querylog falló) y los handlers de estado y ajustes la invocan de forma best-effort para efecto inmediato (si
+    AdGuard falla, el cambio queda en SQLite, se registra un aviso y el siguiente tick reintenta).
 - **Servicios:** desde el catálogo de AdGuard; dominios propios quizás más adelante.
 - **Tiempo compartido dentro de una regla:** todos los servicios de la regla consumen la misma bolsa.
   Ej.: regla "Saul" con YouTube + TikTok y 2 h → 1 h 30 min de YouTube + 30 min de TikTok = límite
@@ -87,7 +103,7 @@ Una regla agrupa todo bajo un **nombre único** (ej. "Saul"). Se crea con un **a
 | 1 | Nombre único (identificador de la regla) | ✅ definido |
 | 2 | Uno o varios servicios que integran la regla | ✅ definido |
 | 3 | Equipos: lista de IPs con etiqueta opcional y modo de conteo (compartido / por equipo). Por MAC, rangos y exclusiones: a futuro | ✅ definido (#6) |
-| 4 | Límite diario, parámetros de detección y franjas horarias por día de la semana (`HH:MM-HH:MM`, varias por día). Sin franjas = sin restricción horaria; su aplicación efectiva queda para el worker de bloqueo | ✅ definido (#6) |
+| 4 | Límite diario, parámetros de detección y franjas horarias por día de la semana (`HH:MM-HH:MM`, varias por día). Sin franjas = sin restricción horaria; aplicadas por el worker de bloqueo | ✅ definido (#6, #8) |
 
 - Las reglas se listan en una **tabla** con interruptor **activar/desactivar**.
   Desactivar quita sus bloqueos de AdGuard de inmediato.

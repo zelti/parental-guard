@@ -3,6 +3,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"crypto/subtle"
 	"embed"
 	"errors"
@@ -50,10 +51,21 @@ type Server struct {
 	store        *store.Store
 	loc          *time.Location
 	catalog      ServiceCatalog
+	enforcer     RuleEnforcer
+}
+
+// RuleEnforcer sincroniza en AdGuard las reglas de bloqueo activas (lo implementa *tracker.Enforcer).
+type RuleEnforcer interface {
+	Sync(ctx context.Context, now time.Time) error
 }
 
 // Option ajusta un Server al construirlo (pensado sobre todo para tests).
 type Option func(*Server)
+
+// WithEnforcer conecta la sincronización inmediata de bloqueos tras cambios en el panel.
+func WithEnforcer(e RuleEnforcer) Option {
+	return func(s *Server) { s.enforcer = e }
+}
 
 // WithBcryptCost cambia el coste de bcrypt (los tests usan bcrypt.MinCost).
 func WithBcryptCost(cost int) Option {
