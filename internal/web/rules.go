@@ -30,13 +30,14 @@ func (s *Server) today() string {
 
 // bucketView es una bolsa de tiempo del día (compartida o de un equipo) lista para mostrar.
 type bucketView struct {
-	DeviceIP string // vacío en modo compartido
-	Label    string
-	Used     int
-	Base     int
-	Extra    int
-	Allowed  int
-	Blocked  bool
+	DeviceIP  string // vacío en modo compartido
+	Label     string
+	Used      int
+	Base      int
+	Extra     int
+	Allowed   int
+	Remaining int
+	Blocked   bool
 }
 
 // bucketViews combina la regla con el consumo y los ajustes del día: una bolsa en modo
@@ -52,14 +53,17 @@ func bucketViews(rule store.Rule, usage []store.DailyUsage, adjs []store.DailyAd
 	}
 	build := func(ip, label string) bucketView {
 		a := adj[ip]
+		usedMin := used[ip]
+		allowed := a.EffectiveLimit(rule.DailyLimitMinutes)
 		return bucketView{
-			DeviceIP: ip,
-			Label:    label,
-			Used:     used[ip],
-			Base:     rule.DailyLimitMinutes,
-			Extra:    a.ExtraMinutes,
-			Allowed:  a.EffectiveLimit(rule.DailyLimitMinutes),
-			Blocked:  a.BlockedNow,
+			DeviceIP:  ip,
+			Label:     label,
+			Used:      usedMin,
+			Base:      rule.DailyLimitMinutes,
+			Extra:     a.ExtraMinutes,
+			Allowed:   allowed,
+			Remaining: max(0, allowed-usedMin),
+			Blocked:   a.BlockedNow,
 		}
 	}
 	if rule.CountMode != store.CountModePerDevice {

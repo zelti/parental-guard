@@ -295,3 +295,91 @@ func TestRuleHandlersTriggerEnforcer(t *testing.T) {
 		t.Fatalf("el ajuste debe quedar guardado aunque falle AdGuard: adj=%+v err=%v", adj, err)
 	}
 }
+
+func TestBucketViewsRemaining(t *testing.T) {
+	rule := sharedRule("YouTube", store.RuleStatusActive) // DailyLimitMinutes = 60
+
+	cases := []struct {
+		name string
+		used int
+		adj  store.DailyAdjustment
+		want int
+	}{
+		{
+			name: "permitido 90 y usado 60",
+			used: 60,
+			adj:  store.DailyAdjustment{ExtraMinutes: 30},
+			want: 30,
+		},
+		{
+			name: "usado igual a permitido",
+			used: 60,
+			want: 0,
+		},
+		{
+			name: "usado mayor que permitido sin negativos",
+			used: 75,
+			want: 0,
+		},
+		{
+			name: "bloqueo manual da 0",
+			used: 10,
+			adj:  store.DailyAdjustment{ExtraMinutes: 30, BlockedNow: true},
+			want: 0,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			usage := []store.DailyUsage{{DeviceIP: store.SharedDeviceIP, UsedMinutes: tc.used}}
+			adjs := []store.DailyAdjustment{tc.adj}
+			got := bucketViews(rule, usage, adjs)
+			if len(got) != 1 {
+				t.Fatalf("len(bucketViews) = %d, esperaba 1", len(got))
+			}
+			if got[0].Remaining != tc.want {
+				t.Errorf("Remaining = %d, esperaba %d (Allowed=%d, Used=%d)", got[0].Remaining, tc.want, got[0].Allowed, got[0].Used)
+			}
+		})
+	}
+}
+
+func TestRuleDetailShowsRemaining(t *testing.T) {
+	h, st, _ := newTestEnv(t)
+	c := login(t, h)
+	ctx := context.Background()
+
+	// Regla compartida: límite 60 + mas30 = 90 permitido, 60 usado -> 30 min restante.
+	shared := mustRule(t, st, sharedRule("YouTube", store.RuleStatusActive))
+	if _, err := st.SetDailyUsage(ctx, shared.ID, testDate, store.SharedDeviceIP, 60); err != nil {
+		t.Fatal(err)
+	}
+	adjustPath := "/reglas/" + itoa(shared.ID) + "/ajustes"
+	detailPath := "/reglas/" + itoa(shared.ID)
+	assertRedirect(t, postForm(h, c, adjustPath, url.Values{"accion": {"mas30"}}), detailPath)
+
+	page := body(t, get(h, c, detailPath))
+	if !strings.Contains(page, "<dt>Restante</dt><dd>30 min</dd>") {
+		t.Errorf("el detalle debe mostrar Restante 30 min; HTML:\n%s", page)
+	}
+
+	// Tras bloquear, Restante pasa a 0 min.
+	assertRedirect(t, postForm(h, c, adjustPath, url.Values{"accion": {"bloquear"}}), detailPath)
+	page = body(t, get(h, c, detailPath))
+	if !strings.Contains(page, "<dt>Restante</dt><dd>0 min</dd>") {
+		t.Errorf("tras bloquear debe mostrar Restante 0 min; HTML:\n%s", page)
+	}
+
+	// Regla por equipo con dos bolsas: debe mostrar "Restante" dos veces.
+	perDev := mustRule(t, st, perDeviceRule("TikTok"))
+	if _, err := st.SetDailyUsage(ctx, perDev.ID, testDate, "192.168.1.10", 20); err != nil {
+		t.Fatal(err)
+	}
+	perDevPage := body(t, get(h, c, "/reglas/"+itoa(perDev.ID)))
+	if n := strings.Count(perDevPage, "<dt>Restante</dt>"); n != 2 {
+		t.Errorf("Restante en regla por equipo = %d, esperaba 2", n)
+	}
+	if !strings.Contains(perDevPage, "<dt>Restante</dt><dd>40 min</dd>") {
+		t.Error("falta el restante de 40 min para el equipo con 20 min usados")
+	}
+}
