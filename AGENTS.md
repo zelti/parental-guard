@@ -56,15 +56,17 @@ Several AI agents (Claude Code, Antigravity, one or more sessions of each) work 
 
 ### A ticket's flow
 
-All agents open in the main repo folder. It stays on `develop`, up to date (`git pull --ff-only` when it has no local changes), so it always has every merged change, the kit's included. Nobody commits there: each ticket is worked in a disposable worktree in `.worktrees/` (git-ignored), and pushing straight to `develop` or `main` is blocked.
+All agents open in the main repo folder. It stays on `develop`, up to date with `.agflow/crew sync`, so it always has every merged change, the kit's included. Nobody commits there: each ticket is worked in a disposable worktree in `.worktrees/` (git-ignored), and pushing straight to `develop` or `main` is blocked.
+
+**To bring the main folder up to date** (the user asks for it, or you merged a PR they asked you to merge), run `.agflow/crew sync` there and nothing else: it pulls when that is safe, installs, builds and does what the stack needs. Don't do those steps by hand, and don't open a worktree or a PR for them. If it stops, tell the user why. An agflow kit PR needs nothing more after its merge.
 
 1. `.agflow/crew ticket available` and look at the open PRs. If you'd touch the same files as another agent's open PR, pick another ticket or tell the user.
 2. `.agflow/crew ticket take <n> [<session>] <branch>`, with branch `feat/<n>-short-description` (or `fix/`, `chore/`). It creates `.worktrees/t<n>` from `origin/develop`, ready to work (see the stack notes below).
 3. **Plan before coding** with the `agflow-plan` skill: write the plan on the ticket (approach, design, files, risks, verification). If the ticket is **Sensitive**, mark it blocked and wait for the user's approval of the plan before editing anything; otherwise start right away.
 4. Go into the folder (`cd .worktrees/t<n>`) and edit, commit and test **only there**: the stop hook recognizes the ticket by that folder. Tests: `.agflow/crew wt test <n> [args]`; other commands in the worktree's environment: `.agflow/crew wt run <n> <cmd…>`.
    **Keep the design simple:** the simplest solution that meets the ticket, in the project's style; reuse what exists; one responsibility per piece; a pattern, layer or dependency only for a need the ticket has now. If you need a piece the plan did not have, comment why on the ticket.
-5. If the ticket touches the UI, use the `agflow-verify` skill. Open the PR **against `develop`** from the worktree's branch (`gh pr create --base develop`), with `Closes #<n>` and what changed, why and how it was verified. That's the handover to the other agents: don't leave context only in your chat.
-6. Wait for CI and run `.agflow/crew wt smoke <n>`: it starts the app with your code and checks its site answers. If it fails, fix it, push, and run it again. Then merge into `develop` and `.agflow/crew ticket done <n> [<session>]`. The ticket stays open until the change reaches `main`.
+5. If the ticket touches the UI, use the `agflow-verify` skill. Commit, then open the PR with `.agflow/crew pr open <n> --title '<title>' --body '<what changed, why and how it was verified>'`: it pushes the branch and opens it **against `develop`**, tied to the ticket. Write both texts in single quotes. After more commits, run `.agflow/crew pr open <n>` again to push them. That's the handover to the other agents: don't leave context only in your chat.
+6. Wait for CI (`.agflow/crew pr checks <n> --wait`) and run `.agflow/crew wt smoke <n>`: it starts the app with your code and checks its site answers. If it fails, fix it, push, and run it again. Then merge into `develop` (`.agflow/crew pr merge <n>`) and `.agflow/crew ticket done <n> [<session>]`. The ticket stays open until the change reaches `main`.
 7. After the merge: `.agflow/crew ticket finish <n>` deletes the worktree and everything it created. If the ticket is abandoned: `release`, then `finish`.
 
 ### Check on stop, blocks and coordination
