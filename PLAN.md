@@ -32,6 +32,7 @@ LazyVim ya tiene los extras `lang.go` y `dap.core`. Las herramientas (`gopls`, `
 - **Fuente de datos: la API REST de AdGuard Home**, no el archivo de log:
   - `GET /control/querylog?older_than=…&limit=…` → consultas DNS (cliente, dominio, hora, motivo).
   - `GET /control/blocked_services/all` → catálogo de servicios con sus dominios/reglas.
+  - `GET /control/clients` y `GET /control/dhcp/status` → equipos conocidos y concesiones DHCP (solo lectura, para el buscador del paso 3, #13).
   - `GET /control/filtering/status` → reglas personalizadas actuales (`user_rules`).
   - `POST /control/filtering/set_rules` → escribir reglas personalizadas.
 - **Bloqueo:** reglas `||dominio^$client=IP1|IP2` (o `||dominio^` sin modificador en modo compartido sin equipos)
@@ -116,7 +117,7 @@ Una regla agrupa todo bajo un **nombre único** (ej. "Saul"). Se crea con un **a
 |---|---|---|
 | 1 | Nombre único (identificador de la regla) | ✅ definido |
 | 2 | Uno o varios servicios que integran la regla | ✅ definido |
-| 3 | Equipos: lista de IPs con etiqueta opcional y modo de conteo (compartido / por equipo). Por MAC, rangos y exclusiones: a futuro | ✅ definido (#6) |
+| 3 | Equipos: buscador con autocompletado (clientes de AdGuard, querylog y concesiones DHCP) y agregado manual de IPs, con etiqueta opcional (#13); modo de conteo (compartido / por equipo). Por MAC, rangos y exclusiones: a futuro | ✅ definido (#6) |
 | 4 | Límite diario, parámetros de detección y franjas horarias por día de la semana (`HH:MM-HH:MM`, varias por día). Sin franjas = sin restricción horaria; aplicadas por el worker de bloqueo | ✅ definido (#6, #8) |
 
 - Las reglas se listan en una **tabla** con interruptor **activar/desactivar**.

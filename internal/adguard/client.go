@@ -291,6 +291,57 @@ func (c *Client) BlockedServicesAll(ctx context.Context) ([]Service, error) {
 	return resp.Services, nil
 }
 
+// PersistentClient es un cliente configurado a mano en AdGuard. Sus ids pueden ser IP, MAC, CIDR o ClientID.
+type PersistentClient struct {
+	Name string   `json:"name"`
+	IDs  []string `json:"ids"`
+}
+
+// AutoClient es un cliente que AdGuard detectó solo (por DHCP, ARP, rDNS...).
+type AutoClient struct {
+	IP     string `json:"ip"`
+	Name   string `json:"name"`
+	Source string `json:"source"`
+}
+
+// ClientsList es la respuesta de GET /control/clients.
+type ClientsList struct {
+	Clients []PersistentClient `json:"clients"`
+	Auto    []AutoClient       `json:"auto_clients"`
+}
+
+// Clients lee los clientes conocidos de AdGuard (GET /control/clients). Solo lectura.
+func (c *Client) Clients(ctx context.Context) (ClientsList, error) {
+	var list ClientsList
+	if err := c.do(ctx, http.MethodGet, "/control/clients", nil, nil, &list); err != nil {
+		return ClientsList{}, err
+	}
+	return list, nil
+}
+
+// DHCPLease es una concesión del servidor DHCP de AdGuard.
+type DHCPLease struct {
+	MAC      string `json:"mac"`
+	IP       string `json:"ip"`
+	Hostname string `json:"hostname"`
+}
+
+// DHCPStatus es la respuesta de GET /control/dhcp/status (solo los campos que usamos).
+type DHCPStatus struct {
+	Enabled      bool        `json:"enabled"`
+	Leases       []DHCPLease `json:"leases"`
+	StaticLeases []DHCPLease `json:"static_leases"`
+}
+
+// DHCPStatus lee el estado del servidor DHCP de AdGuard y sus concesiones. Solo lectura.
+func (c *Client) DHCPStatus(ctx context.Context) (DHCPStatus, error) {
+	var st DHCPStatus
+	if err := c.do(ctx, http.MethodGet, "/control/dhcp/status", nil, nil, &st); err != nil {
+		return DHCPStatus{}, err
+	}
+	return st, nil
+}
+
 // FilteringStatus es el estado del filtrado de AdGuard (GET /control/filtering/status).
 type FilteringStatus struct {
 	Enabled   bool     `json:"enabled"`

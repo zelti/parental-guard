@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -54,6 +55,12 @@ type dayField struct {
 	Text  string
 }
 
+// deviceView es un equipo ya elegido (IP y etiqueta) en el paso 3.
+type deviceView struct {
+	IP    string
+	Label string
+}
+
 type stepLink struct {
 	N       int
 	Title   string
@@ -62,19 +69,21 @@ type stepLink struct {
 
 // wizardView son los datos del formulario de un paso (los textos son los valores a mostrar en los campos).
 type wizardView struct {
-	Action   string
-	RuleID   int64 // 0 al crear
-	Step     int
-	Links    []stepLink
-	Name     string
-	Services []serviceOption
-	Devices  string
-	PerDev   bool
-	Limit    string
-	MinQ     string
-	Gap      string
-	Days     []dayField
-	Last     bool
+	Action         string
+	RuleID         int64 // 0 al crear
+	Step           int
+	Links          []stepLink
+	Name           string
+	Services       []serviceOption
+	Devices        []deviceView
+	Known          []knownDevice
+	DevicesWarning string
+	PerDev         bool
+	Limit          string
+	MinQ           string
+	Gap            string
+	Days           []dayField
+	Last           bool
 }
 
 // formError es un error de validación que se muestra en el formulario.
@@ -102,11 +111,9 @@ func (s *Server) newWizardView(rule store.Rule, step int) *wizardView {
 	}
 	switch step {
 	case 3:
-		var lines []string
 		for _, d := range rule.Devices {
-			lines = append(lines, strings.TrimSpace(d.DeviceIP+" "+d.Label))
+			v.Devices = append(v.Devices, deviceView{IP: d.DeviceIP, Label: d.Label})
 		}
-		v.Devices = strings.Join(lines, "\n")
 		v.PerDev = rule.CountMode == store.CountModePerDevice
 	case 4:
 		v.Limit = ""
@@ -244,6 +251,9 @@ func (s *Server) handleWizardStepForm(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if step == 3 {
+		v.Known, v.DevicesWarning = s.loadKnownDevices(r.Context())
+	}
 	s.renderWizard(w, r, v, http.StatusOK, "")
 }
 
@@ -274,6 +284,9 @@ func (s *Server) handleWizardStep(w http.ResponseWriter, r *http.Request) {
 		err = s.saveLimits(r, rule, v)
 	}
 	if err != nil {
+		if step == 3 {
+			v.Known, v.DevicesWarning = s.loadKnownDevices(r.Context())
+		}
 		s.wizardFail(w, r, v, err)
 		return
 	}
@@ -333,18 +346,35 @@ func (s *Server) saveServices(r *http.Request, rule store.Rule, v *wizardView) e
 }
 
 func (s *Server) saveDevices(r *http.Request, rule store.Rule, v *wizardView) error {
-	v.Devices = r.PostForm.Get("equipos")
 	v.PerDev = r.PostForm.Get("modo") == string(store.CountModePerDevice)
-	var devices []store.RuleDevice
-	for _, line := range strings.Split(v.Devices, "\n") {
-		f := strings.Fields(line)
-		if len(f) == 0 {
+	labels := r.PostForm["etiqueta"]
+	v.Devices = nil
+	for i, ip := range r.PostForm["ip"] {
+		ip = strings.TrimSpace(ip)
+		if ip == "" {
 			continue
 		}
-		devices = append(devices, store.RuleDevice{DeviceIP: f[0], Label: strings.Join(f[1:], " ")})
+		label := ""
+		if i < len(labels) {
+			label = strings.TrimSpace(labels[i])
+		}
+		v.Devices = append(v.Devices, deviceView{IP: ip, Label: label})
+	}
+	var devices []store.RuleDevice
+	seen := map[netip.Addr]bool{}
+	for _, d := range v.Devices {
+		addr, err := netip.ParseAddr(d.IP)
+		if err != nil {
+			return invalid("La IP %q no es válida.", d.IP)
+		}
+		if seen[addr] {
+			return invalid("La IP %q está repetida.", d.IP)
+		}
+		seen[addr] = true
+		devices = append(devices, store.RuleDevice{DeviceIP: d.IP, Label: d.Label})
 	}
 	if len(devices) == 0 {
-		return invalid("Indica al menos un equipo (una IP por línea).")
+		return invalid("Elige al menos un equipo.")
 	}
 	if err := s.store.ReplaceRuleDevices(r.Context(), rule.ID, devices); err != nil {
 		return err

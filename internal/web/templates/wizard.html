@@ -20,8 +20,29 @@
     {{end}}
   </fieldset>
 {{else if eq .Step 3}}
-  <label for="equipos">Equipos <span class="hint">(una IP por línea, con etiqueta opcional: 192.168.1.20 Tablet)</span></label>
-  <textarea id="equipos" name="equipos" rows="5">{{.Devices}}</textarea>
+  <div id="buscador-equipos" class="devices">
+    {{if .DevicesWarning}}<p class="alert">{{.DevicesWarning}}</p>{{end}}
+    <p class="label">Equipos de la regla</p>
+    <div id="equipos-elegidos" class="chosen">
+    {{range .Devices}}  <div class="chosen-row">
+      <input type="hidden" name="ip" value="{{.IP}}">
+      <span class="chosen-ip">{{.IP}}</span>
+      <input name="etiqueta" value="{{.Label}}" placeholder="Etiqueta (opcional)" aria-label="Etiqueta de {{.IP}}" maxlength="60">
+      <button type="button" class="btn btn-secondary quitar">Quitar</button>
+    </div>
+    {{end}}</div>
+    <label for="buscar-equipo">Buscar equipo <span class="hint">(por nombre o IP; también puedes escribir una IP y agregarla)</span></label>
+    <input id="buscar-equipo" type="text" autocomplete="off" placeholder="Tablet, 192.168.1.20…">
+    <ul id="sugerencias" class="suggestions" hidden></ul>
+    <div class="manual">
+      <input id="etiqueta-nueva" type="text" autocomplete="off" placeholder="Etiqueta para la IP (opcional)" aria-label="Etiqueta para la IP escrita" maxlength="60">
+      <button type="button" id="agregar-ip" class="btn btn-secondary">Agregar IP</button>
+    </div>
+    <p id="error-equipo" class="alert" role="alert" hidden></p>
+    <ul id="equipos-conocidos" hidden>
+    {{range .Known}}  <li data-ip="{{.IP}}" data-name="{{.Name}}" data-mac="{{.MAC}}"></li>
+    {{end}}</ul>
+  </div>
   <fieldset>
     <legend>Cómo se cuenta el tiempo</legend>
     <label class="check"><input type="radio" name="modo" value="shared"{{if not .PerDev}} checked{{end}}> Compartido: una sola bolsa para todos los equipos</label>
