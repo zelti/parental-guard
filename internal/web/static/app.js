@@ -34,7 +34,9 @@ window.addEventListener("pageshow", function (event) {
 
   function validIP(text) {
     if (text.indexOf(":") >= 0) {
-      return /^[0-9a-fA-F:.]+$/.test(text);
+      // Sin "::" una IPv6 tiene 7 dos puntos; así no se confunde con una MAC (5 dos puntos).
+      var colons = text.split(":").length - 1;
+      return /^[0-9a-fA-F:.]+$/.test(text) && /[0-9a-fA-F]/.test(text) && (text.indexOf("::") >= 0 ? colons <= 7 : colons === 7);
     }
     return validIPv4(text);
   }
@@ -121,6 +123,10 @@ window.addEventListener("pageshow", function (event) {
 
   function addManual() {
     var text = search.value.trim();
+    if (text === "") {
+      showError("Escribe una IP válida");
+      return;
+    }
     if (!validIP(text)) {
       showError('"' + text + '" no es una IP válida');
       return;
@@ -142,6 +148,12 @@ window.addEventListener("pageshow", function (event) {
     if (visible.length === 1) {
       pick(visible[0]);
     } else {
+      addManual();
+    }
+  });
+  labelNew.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") {
+      event.preventDefault();
       addManual();
     }
   });

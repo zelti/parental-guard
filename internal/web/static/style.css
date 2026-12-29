@@ -180,7 +180,8 @@ a { color: var(--primary); }
 .chosen-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .chosen-ip { font-weight: 600; overflow-wrap: anywhere; }
 .chosen-row input[name="etiqueta"] { flex: 1 1 10rem; width: auto; min-width: 0; }
-.manual { display: flex; flex-wrap: wrap; gap: .5rem; }
+.devices .btn { margin-top: 0; }
+.manual { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .manual input { flex: 1 1 10rem; width: auto; min-width: 0; }
 .suggestions { display: grid; gap: .25rem; padding: 0; margin: 0; list-style: none; }
 .suggestions[hidden], #equipos-conocidos[hidden] { display: none; }
