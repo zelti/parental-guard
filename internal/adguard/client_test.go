@@ -616,3 +616,73 @@ func TestQueryLogEntryJSONRoundTrip(t *testing.T) {
 		t.Errorf("entrada perdió datos: %+v", back)
 	}
 }
+
+func TestClients(t *testing.T) {
+	const fixture = `{
+	  "clients": [
+	    {"name": "Tablet de Saul", "ids": ["192.168.1.20", "aa:bb:cc:dd:ee:ff", "10.0.0.0/24", "mi-client-id"], "tags": ["x"]}
+	  ],
+	  "auto_clients": [{"ip": "192.168.1.30", "name": "tv-sala", "source": "ARP", "whois_info": {}}],
+	  "supported_tags": ["a"]
+	}`
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/control/clients" {
+			t.Errorf("petición inesperada: %s %s", r.Method, r.URL.Path)
+		}
+		writeJSON(w, fixture)
+	})
+	got, err := c.Clients(context.Background())
+	if err != nil {
+		t.Fatalf("Clients: %v", err)
+	}
+	if len(got.Clients) != 1 || got.Clients[0].Name != "Tablet de Saul" || len(got.Clients[0].IDs) != 4 {
+		t.Errorf("clientes = %+v", got.Clients)
+	}
+	if len(got.Auto) != 1 || got.Auto[0].IP != "192.168.1.30" || got.Auto[0].Name != "tv-sala" || got.Auto[0].Source != "ARP" {
+		t.Errorf("auto = %+v", got.Auto)
+	}
+}
+
+func TestDHCPStatus(t *testing.T) {
+	const fixture = `{
+	  "enabled": true,
+	  "interface_name": "eth0",
+	  "leases": [{"mac": "aa:bb:cc:dd:ee:01", "ip": "192.168.1.40", "hostname": "movil", "expires": "x"}],
+	  "static_leases": [{"mac": "aa:bb:cc:dd:ee:02", "ip": "192.168.1.41", "hostname": "tv"}]
+	}`
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/control/dhcp/status" {
+			t.Errorf("petición inesperada: %s %s", r.Method, r.URL.Path)
+		}
+		writeJSON(w, fixture)
+	})
+	got, err := c.DHCPStatus(context.Background())
+	if err != nil {
+		t.Fatalf("DHCPStatus: %v", err)
+	}
+	if !got.Enabled || len(got.Leases) != 1 || got.Leases[0].Hostname != "movil" || got.Leases[0].MAC != "aa:bb:cc:dd:ee:01" ||
+		len(got.StaticLeases) != 1 || got.StaticLeases[0].IP != "192.168.1.41" {
+		t.Errorf("estado = %+v", got)
+	}
+
+	c2, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) { writeJSON(w, `{"enabled": false, "leases": null}`) })
+	off, err := c2.DHCPStatus(context.Background())
+	if err != nil || off.Enabled || len(off.Leases) != 0 {
+		t.Errorf("desactivado: %+v, %v", off, err)
+	}
+}
+
+func TestClientsAndDHCPErrors(t *testing.T) {
+	calls := map[string]func(*Client) error{
+		"Clients":    func(c *Client) error { _, err := c.Clients(context.Background()); return err },
+		"DHCPStatus": func(c *Client) error { _, err := c.DHCPStatus(context.Background()); return err },
+	}
+	for name, call := range calls {
+		c500, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) { http.Error(w, "boom", 500) })
+		assertHTTPStatus(t, call(c500), 500)
+		cBad, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) { writeJSON(w, "{no es json") })
+		if err := call(cBad); err == nil {
+			t.Errorf("%s con JSON inválido debe fallar", name)
+		}
+	}
+}

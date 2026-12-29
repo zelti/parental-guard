@@ -51,6 +51,7 @@ type Server struct {
 	store        *store.Store
 	loc          *time.Location
 	catalog      ServiceCatalog
+	devices      DeviceDirectory
 	enforcer     RuleEnforcer
 }
 

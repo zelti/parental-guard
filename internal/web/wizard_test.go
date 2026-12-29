@@ -44,7 +44,7 @@ func TestWizardFullFlow(t *testing.T) {
 
 	steps := []url.Values{
 		{"servicio": {"youtube", "tiktok"}},
-		{"equipos": {"192.168.1.20 Tablet\n\n192.168.1.21"}, "modo": {"per_device"}},
+		{"ip": {"192.168.1.20", "", "192.168.1.21"}, "etiqueta": {"Tablet", "x"}, "modo": {"per_device"}},
 		{"limite": {"90"}, "consultas": {"2"}, "hueco": {"3"}, "dia1": {"15:00-18:00, 19:00-20:30"}},
 	}
 	for i, form := range steps {
@@ -113,14 +113,92 @@ func TestWizardServicesErrors(t *testing.T) {
 	}
 }
 
-func TestWizardDevicesErrors(t *testing.T) {
-	h, st, c := wizardEnv(t, fakeCatalog{})
+type fakeDevices struct {
+	clients            adguard.ClientsList
+	log                []adguard.QueryLogEntry
+	dhcp               adguard.DHCPStatus
+	errClients, errLog error
+	errDHCP            error
+}
+
+func (f fakeDevices) Clients(context.Context) (adguard.ClientsList, error) {
+	return f.clients, f.errClients
+}
+func (f fakeDevices) DHCPStatus(context.Context) (adguard.DHCPStatus, error) {
+	return f.dhcp, f.errDHCP
+}
+func (f fakeDevices) QueryLog(context.Context, adguard.QueryLogParams) (adguard.QueryLogPage, error) {
+	return adguard.QueryLogPage{Data: f.log}, f.errLog
+}
+
+func devicesEnv(t *testing.T, d DeviceDirectory) (http.Handler, *store.Store, *http.Cookie) {
+	t.Helper()
+	h, st, _ := newTestEnv(t, WithCatalog(fakeCatalog{}), WithDevices(d))
+	return h, st, login(t, h)
+}
+
+func TestWizardDevicesStepShowsKnownAndCurrent(t *testing.T) {
+	h, st, c := devicesEnv(t, fakeDevices{clients: adguard.ClientsList{Auto: []adguard.AutoClient{{IP: "192.168.1.30", Name: "tv-sala"}}}})
+	r := store.NewRule("R")
+	r.Devices = []store.RuleDevice{{DeviceIP: "192.168.1.20", Label: "Tablet <b>"}}
+	mustRule(t, st, r)
+	b := body(t, get(h, c, "/reglas/1/paso/3"))
+	for _, want := range []string{`data-ip="192.168.1.30" data-name="tv-sala"`, `name="ip" value="192.168.1.20"`, `name="etiqueta" value="Tablet &lt;b&gt;"`, `id="buscar-equipo"`} {
+		if !strings.Contains(b, want) {
+			t.Errorf("falta %q en el paso 3", want)
+		}
+	}
+	if strings.Contains(b, "No se pudo cargar") {
+		t.Error("no debe haber aviso")
+	}
+}
+
+func TestWizardDevicesStepAdGuardDown(t *testing.T) {
+	h, st, c := devicesEnv(t, fakeDevices{errClients: errors.New("caído"), errLog: errors.New("caído"), errDHCP: errors.New("caído")})
 	mustRule(t, st, store.NewRule("R"))
-	for name, eq := range map[string]string{"vacío": " \n", "IP inválida": "no-es-ip", "repetida": "10.0.0.1\n10.0.0.1 otra"} {
-		resp := postForm(h, c, "/reglas/1/paso/3", url.Values{"equipos": {eq}})
-		if resp.StatusCode != http.StatusUnprocessableEntity {
+	resp := get(h, c, "/reglas/1/paso/3")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body(t, resp), "No se pudo cargar la lista de equipos") {
+		t.Fatalf("AdGuard caído: %d", resp.StatusCode)
+	}
+}
+
+func TestWizardDevicesSave(t *testing.T) {
+	h, st, c := devicesEnv(t, fakeDevices{})
+	mustRule(t, st, store.NewRule("R"))
+	form := url.Values{"ip": {"10.0.0.1", "10.0.0.2"}, "etiqueta": {"Uno"}, "modo": {"per_device"}}
+	if resp := postForm(h, c, "/reglas/1/paso/3", form); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("guardar: %d", resp.StatusCode)
+	}
+	r, _ := st.GetRule(context.Background(), 1)
+	if len(r.Devices) != 2 || r.Devices[0].Label != "Uno" || r.Devices[1].Label != "" || r.CountMode != store.CountModePerDevice {
+		t.Fatalf("regla: %+v", r)
+	}
+}
+
+func TestWizardDevicesErrors(t *testing.T) {
+	h, st, c := devicesEnv(t, fakeDevices{clients: adguard.ClientsList{Auto: []adguard.AutoClient{{IP: "192.168.1.30", Name: "tv-sala"}}}})
+	mustRule(t, st, store.NewRule("R"))
+	cases := map[string]struct {
+		form url.Values
+		msg  string
+	}{
+		"vacío":       {url.Values{"ip": {" ", ""}}, "Elige al menos un equipo."},
+		"IP inválida": {url.Values{"ip": {"10.0.0.9", "999.1.1.1"}, "etiqueta": {"Mía"}}, "no es válida"},
+		"repetida":    {url.Values{"ip": {"10.0.0.1", "10.0.0.1"}}, "está repetida"},
+	}
+	for name, tc := range cases {
+		resp := postForm(h, c, "/reglas/1/paso/3", tc.form)
+		b := body(t, resp)
+		if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(b, tc.msg) {
 			t.Errorf("%s: %d", name, resp.StatusCode)
 		}
+		if !strings.Contains(b, `data-ip="192.168.1.30"`) {
+			t.Errorf("%s: el 422 debe conservar la lista de conocidos", name)
+		}
+	}
+	resp := postForm(h, c, "/reglas/1/paso/3", cases["IP inválida"].form)
+	if b := body(t, resp); !strings.Contains(b, `name="ip" value="10.0.0.9"`) || !strings.Contains(b, `value="Mía"`) {
+		t.Error("el 422 debe conservar la selección enviada")
 	}
 }
 

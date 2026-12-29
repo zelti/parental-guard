@@ -80,7 +80,7 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 			return err
 		}
 		enforcer := tracker.NewEnforcer(client, st, cfg.Location, logger)
-		opts = append(opts, web.WithCatalog(client), web.WithEnforcer(enforcer))
+		opts = append(opts, web.WithCatalog(client), web.WithDevices(client), web.WithEnforcer(enforcer))
 
 		// Worker periódico: cuenta tiempo desde el querylog y sincroniza bloqueos en AdGuard.
 		workers.Add(1)
