@@ -5,7 +5,7 @@
 # in ${XDG_DATA_HOME:-~/.local/share}/agflow/kit/. This file only finds it, checks its version and
 # runs it for this project. Managed by agflow: don't edit it.
 set -euo pipefail
-AGFLOW_KIT_MIN=2.1.0
+AGFLOW_KIT_MIN=2.14.0
 
 kit="${AGFLOW_KIT:-${XDG_DATA_HOME:-$HOME/.local/share}/agflow/kit/current}"
 if [[ ! -f "$kit/crew" ]]; then
